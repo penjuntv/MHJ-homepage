@@ -225,6 +225,7 @@
 ## page_events
 1st-party 분석 이벤트(쿠키리스·익명). 정의: `docs/migrations/2026-07-31_page_events.sql`.
 프로덕션 적용: **2026-08-24** (마이그레이션 `page_events_analytics`, `page_events_revoke_anon_rpc`).
+**보관: 26개월** — pg_cron 작업 `page_events_retention` 이 매일 지난 행을 지운다(`docs/sql/page_events_retention_2026-11-27.sql`). /privacy §5 가 이 기간을 약속하므로 바꾸면 방침도 같이 고친다.
 
 | 컬럼 | 타입 | Null | 기본값 | 비고 |
 |------|------|------|--------|------|

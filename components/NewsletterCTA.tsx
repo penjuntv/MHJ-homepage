@@ -75,6 +75,15 @@ export default function NewsletterCTA({ compact = false, reducedPadding = false,
             </button>
           </form>
         )}
+        {/* 다른 두 변형과 같은 개인정보 안내 — 이 변형만 빠져 있었다(2026-11-27 개인정보 묶음) */}
+        {status !== 'success' && status !== 'duplicate' && (
+          <p style={{ fontSize: 11, color: 'var(--text-tertiary)', textAlign: 'center', margin: '8px 0 0' }}>
+            By subscribing, you agree to our{' '}
+            <Link href="/privacy" style={{ color: 'var(--text-tertiary)', textDecoration: 'underline' }}>
+              Privacy Policy
+            </Link>.
+          </p>
+        )}
         {status === 'error' && (
           <p style={{ fontSize: 12, color: '#ef4444', textAlign: 'center', margin: '8px 0 0' }}>
             Something went wrong.

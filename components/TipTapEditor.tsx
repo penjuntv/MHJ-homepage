@@ -90,7 +90,7 @@ const CustomYoutube = YoutubeExtension.extend({
         getAttrs: (el: HTMLElement) => {
           const iframe = el.querySelector('iframe');
           const src = iframe?.getAttribute('src') || '';
-          const m = src.match(/youtube\.com\/embed\/([a-zA-Z0-9_-]+)/);
+          const m = src.match(/youtube(?:-nocookie)?\.com\/embed\/([a-zA-Z0-9_-]+)/);
           return m ? { src: src } : false;
         },
       },
@@ -98,10 +98,13 @@ const CustomYoutube = YoutubeExtension.extend({
   },
   renderHTML({ HTMLAttributes }) {
     // Wrap in div.blog-youtube for consistent frontend styling
+    // 이 renderHTML 이 기본 확장의 nocookie 변환을 덮어쓰므로 여기서 직접 youtube-nocookie 로 바꾼다
+    // (붙여 넣은 옛 youtube.com/embed 주소도 저장 때 바뀐다 — /privacy·/cookies 약속).
+    const src = typeof HTMLAttributes.src === 'string' ? youtubeToEmbed(HTMLAttributes.src) : HTMLAttributes.src;
     return ['div', { class: 'blog-youtube', 'data-youtube-video': '' }, ['iframe', mergeAttributes(
       this.options.HTMLAttributes,
       { allowfullscreen: 'true', loading: 'lazy' },
-      HTMLAttributes,
+      { ...HTMLAttributes, src },
     )]];
   },
 });
@@ -487,15 +490,19 @@ type InsertModalType = 'youtube' | 'maps' | 'cta' | null;
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
+/** 유튜브는 쿠키를 덜 남기는 youtube-nocookie.com 으로만 넣는다 — /privacy·/cookies 에 그렇게 적었다(2026-11-27). */
+const YT_EMBED = 'https://www.youtube-nocookie.com/embed/';
+
 function youtubeToEmbed(url: string): string {
   // Standard: youtube.com/watch?v=ID or youtu.be/ID
   const m = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/);
-  if (m) return `https://www.youtube.com/embed/${m[1]}`;
+  if (m) return `${YT_EMBED}${m[1]}`;
   // Shorts: youtube.com/shorts/ID
   const shorts = url.match(/youtube\.com\/shorts\/([a-zA-Z0-9_-]+)/);
-  if (shorts) return `https://www.youtube.com/embed/${shorts[1]}`;
-  // Already an embed URL
-  if (url.includes('youtube.com/embed/')) return url;
+  if (shorts) return `${YT_EMBED}${shorts[1]}`;
+  // Already an embed URL (일반 주소면 nocookie 로 바꾼다 — ?start= 같은 뒤쪽 값은 그대로 둔다)
+  const embed = url.match(/youtube(?:-nocookie)?\.com\/embed\/([a-zA-Z0-9_-]+)(\?[^#\s]*)?/);
+  if (embed) return `${YT_EMBED}${embed[1]}${embed[2] ?? ''}`;
   return url;
 }
 
@@ -631,6 +638,7 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
       Placeholder.configure({ placeholder: placeholder || '글 내용을 입력하세요...' }),
       ImageGridNode,
       CustomYoutube.configure({
+        nocookie: true,
         HTMLAttributes: { class: 'blog-youtube' },
         allowFullscreen: true,
         autoplay: false,

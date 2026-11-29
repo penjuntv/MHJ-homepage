@@ -2703,3 +2703,109 @@ a:hover .magazine-cover-shadow img {
   line-height: 1.6;
 }
 .dark .blog-letter-signoff { color: var(--mhj-brown-dark); }
+
+/* ── 분석 쿠키 동의 띠 (components/CookieConsent.tsx, 2026-11-27) ──
+   Accept/Decline 은 같은 모양·크기(거절을 숨기지 않는다). 색은 테마 변수만. 모달(100+) 아래 층. */
+.cookie-consent {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 90;
+  max-width: 520px;
+  margin-left: auto;
+  padding: 20px 20px 16px;
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border-medium);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.14);
+}
+.cookie-consent-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.cookie-consent-desc {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.6;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.cookie-consent-link {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: underline;
+}
+.cookie-consent-status {
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+.cookie-consent-actions {
+  display: flex;
+  gap: 8px;
+}
+.cookie-consent-btn {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--text);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+.cookie-consent-btn:hover { opacity: 0.7; }
+.cookie-consent-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px -6px 0 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.cookie-consent-close:hover { opacity: 0.7; }
+@media (max-width: 480px) {
+  .cookie-consent { left: 12px; right: 12px; bottom: 12px; padding: 16px; }
+}
+
+/* 푸터의 Cookie settings — 링크처럼 보이는 버튼(동작이라 <button>, DESIGN_RULES §15.5) */
+.footer-cookie-settings {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit; /* font 단축형은 font-black(굵기) 유틸리티를 덮어쓴다 */
+  text-align: left;
+}
+
+/* /cookies 표 — 600px 이하에서는 행마다 카드(라벨: 값)로 쌓는다. 인라인 td 스타일을 이기려고 !important. */
+@media (max-width: 600px) {
+  .cookie-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .cookie-table, .cookie-table tbody, .cookie-table tr, .cookie-table td { display: block; width: 100%; }
+  .cookie-table tr { padding: 12px 0; border-bottom: 1px solid var(--border-medium); }
+  .cookie-table td { border-bottom: none !important; padding: 2px 0 !important; overflow-wrap: anywhere; }
+  .cookie-table td::before {
+    content: attr(data-label) ': ';
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+  }
+  .cookie-table td[data-label="Name"]::before { content: ''; }
+}

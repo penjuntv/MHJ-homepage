@@ -1,8 +1,8 @@
-import Script from 'next/script';
 import OutboundLinkTracker from '@/components/OutboundLinkTracker';
 import AnalyticsBeacon from '@/components/AnalyticsBeacon';
 import WebVitalsBeacon from '@/components/WebVitalsBeacon';
-import { GA_ID } from '@/lib/analytics';
+import ConsentedGoogleAnalytics from '@/components/ConsentedGoogleAnalytics';
+import CookieConsent from '@/components/CookieConsent';
 import PublicPathGate from '@/components/PublicPathGate';
 
 /**
@@ -20,18 +20,10 @@ export default function AnalyticsShell({ notFound = false }: {
       <AnalyticsBeacon pageMeta={notFound ? { status: 404 } : undefined} />
       {/* 실제 방문자 첫 화면 속도(page_events 'vitals') — scripts/qa/test-web-vitals.mjs */}
       <WebVitalsBeacon />
-      {/* GA — gtag.js(179KB)는 페이지 로드가 끝난 뒤(lazyOnload) 받는다. @next/third-parties 의 <GoogleAnalytics> 는
-          afterInteractive 라 HTML 머리에 preload 가 들어가 CSS·대표 사진과 대역폭을 나눠 먹었다(2026-11-19, PageSpeed 사진 LCP).
-          gtag() 큐는 먼저 만들어 두므로 그사이 trackEvent 도 dataLayer 에 쌓였다가 gtag.js 가 오면 나간다.
-          되돌리지 말 것 — scripts/qa/test-ga-lazy.mjs */}
-      <Script
-        id="_next-ga-init"
-        strategy="afterInteractive"
-        dangerouslySetInnerHTML={{
-          __html: `window.dataLayer=window.dataLayer||[];function gtag(){window.dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_ID}');`,
-        }}
-      />
-      <Script id="_next-ga" src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="lazyOnload" />
+      {/* GA 는 동의·지역 조건일 때만 싣는다(lib/consent.ts). 지연 로딩(lazyOnload) 규칙은 ConsentedGoogleAnalytics 로 옮겼다 —
+          scripts/qa/test-ga-lazy.mjs. 동의 띠도 공개 경로에서만 뜬다(2026-11-27 개인정보 묶음). */}
+      <ConsentedGoogleAnalytics />
+      <CookieConsent />
     </PublicPathGate>
   );
 }

@@ -505,6 +505,12 @@ function ArticlePopup({ article, onClose, liked, likeCount, onLike, accentColor 
                   }}>
                     <Send size={12} /> {submitting ? 'Posting...' : 'Post Comment'}
                   </button>
+                  {/* 무엇이 공개되는지 한 줄(2026-11-27 개인정보 묶음). 이 패널은 테마와 무관한 밝은 배경이라
+                      테마를 따르지 않는 on-light 회색 토큰을 쓴다(다크에서 --text-tertiary 는 밝아져 대비가 깨진다). */}
+                  <p style={{ fontSize: 11, lineHeight: 1.6, color: 'var(--sp-onlight-muted)', margin: '4px 0 0', fontWeight: 500 }}>
+                    Your nickname and comment are shown publicly.{' '}
+                    <Link href="/privacy" style={{ color: 'var(--sp-onlight-muted)', textDecoration: 'underline' }}>Privacy Policy</Link>
+                  </p>
                 </form>
               </div>
             )}
