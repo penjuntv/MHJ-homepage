@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Rss } from 'lucide-react';
+import { CookieSettingsButton } from '@/components/CookieConsent';
 
 /* ── Inline SVG icons (20px, monochrome) ── */
 function InstagramIcon() {
@@ -163,6 +164,7 @@ export default function Footer({
               { label: 'Gallery',    href: '/gallery' },
               { label: 'StoryPress', href: '/storypress' },
               { label: 'Privacy',    href: '/privacy' },
+              { label: 'Cookies',    href: '/cookies' },
             ].map((link) => (
               <Link
                 key={link.href}
@@ -254,7 +256,12 @@ export default function Footer({
         >
           &copy; 2026 My Mairangi Journal
         </p>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+          {/* 분석 쿠키 선택을 어느 나라에서든 다시 여는 버튼(동의 띠, 2026-11-27) */}
+          <CookieSettingsButton
+            className="footer-cookie-settings font-black uppercase"
+            style={{ fontSize: '10px', color: 'rgba(255,255,255,0.62)', letterSpacing: '2px', textDecoration: 'underline' }}
+          />
           <p
             style={{ fontSize: '10px', color: 'rgba(255,255,255,0.5)', letterSpacing: '2px' }}
             className="font-black uppercase"

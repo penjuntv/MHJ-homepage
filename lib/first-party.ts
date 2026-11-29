@@ -2,6 +2,7 @@
 
 import { trackEvent } from './analytics';
 import { isBot } from './traffic-source';
+import { readConsent } from './consent';
 
 /**
  * MHJ 1st-party 분석 — 클라이언트 전송 헬퍼.
@@ -68,8 +69,12 @@ export function stripNotrackParam(): void {
   }
 }
 
+/**
+ * 보내지 않는 경우 — 운영자 기기, 또는 방문자가 동의 띠에서 **명시적으로 거절**한 경우(2026-11-27).
+ * 아직 안 고른 EU 방문자는 계속 보낸다: 쿠키 없음·IP 저장 없음·탭 세션 ID 뿐인 익명 통계라서(/privacy §2).
+ */
 function isOptedOut(): boolean {
-  return readOptOutState() === 'admin';
+  return readOptOutState() === 'admin' || readConsent() === 'denied';
 }
 
 /**
