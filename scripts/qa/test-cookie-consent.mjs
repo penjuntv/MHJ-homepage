@@ -161,11 +161,11 @@ try {
     await s.close();
   }
 
-  // ── (e) /cookies · /privacy ─────────────────────────────────
+  // ── (e) /cookies · /privacy · /terms ─────────────────────────────────
   for (const w of [1440, 768, 390]) {
-    console.log(`\n■ (e) /cookies · /privacy ${w}px`);
+    console.log(`\n■ (e) /cookies · /privacy · /terms ${w}px`);
     const s = await session(NZ, w);
-    for (const path of ['/cookies', '/privacy']) {
+    for (const path of ['/cookies', '/privacy', '/terms']) {
       await s.open(path);
       // innerText 는 CSS 대문자 변환(text-transform)을 적용해 돌려주므로 원문인 textContent 로 본다.
       const text = (await s.page.locator('main').textContent()) ?? '';
@@ -176,6 +176,7 @@ try {
       await shot(s.page, `e${path.replace('/', '-')}-${w}.png`, { fullPage: true });
     }
     if (w === 1440) {
+      check('푸터에 Terms 링크', (await s.page.locator('footer a[href="/terms"]').count()) === 1);
       await s.open('/cookies');
       await s.page.locator('main').getByRole('button', { name: 'Cookie settings' }).click();
       check('/cookies 본문 Cookie settings 로 띠가 열림', await banner(s.page).isVisible());
