@@ -165,6 +165,7 @@ export default function Footer({
               { label: 'StoryPress', href: '/storypress' },
               { label: 'Privacy',    href: '/privacy' },
               { label: 'Cookies',    href: '/cookies' },
+              { label: 'Terms',      href: '/terms' },
             ].map((link) => (
               <Link
                 key={link.href}
