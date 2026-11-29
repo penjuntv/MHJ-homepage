@@ -118,6 +118,10 @@ export default function TermsPage() {
         <p style={pStyle}>
           To ask about using our work, email <Mail />.
         </p>
+        <p style={pStyle}>
+          If you appear in one of our photos or stories and would like it changed or taken down, if you think we have
+          used your work without permission, or if you spot a mistake, email <Mail /> and we will look at it promptly.
+        </p>
       </section>
 
       <section style={sectionStyle}>
