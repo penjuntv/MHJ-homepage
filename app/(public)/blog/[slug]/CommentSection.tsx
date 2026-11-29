@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { Comment } from '@/lib/types';
 
@@ -210,6 +211,12 @@ function CommentForm({
           {form.content.length}/{CONTENT_MAX}
         </p>
       </div>
+
+      {/* 무엇을 왜 받는지 한 줄(2026-11-27 개인정보 묶음) */}
+      <p style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--text-tertiary)', margin: '0 0 12px', fontWeight: 500 }}>
+        Your name is shown with your comment after approval. Your email is never shown and is only used to contact you about this comment.{' '}
+        <Link href="/privacy" style={{ color: 'var(--text-tertiary)', textDecoration: 'underline' }}>Privacy Policy</Link>
+      </p>
 
       <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
         <button
