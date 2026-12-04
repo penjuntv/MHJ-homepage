@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { clientIp, rateLimit } from '@/lib/rate-limit';
+import { COMMENT_PUBLIC_COLUMNS } from '@/lib/constants';
 
 
 // GET: 승인된 댓글만 공개 조회 — anon key + RLS "Public read approved" 정책으로 처리
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await supabase
     .from('comments')
-    .select('id, blog_id, name, content, created_at, parent_id, is_admin')
+    .select(COMMENT_PUBLIC_COLUMNS)
     .eq('blog_id', Number(blogId))
     .eq('approved', true)
     .order('created_at', { ascending: true });

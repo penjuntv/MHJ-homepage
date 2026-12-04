@@ -6,11 +6,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { draftMode } from 'next/headers';
 import { supabase, createAdminClient, createPublicAdminClient } from '@/lib/supabase';
-import type { Blog } from '@/lib/types';
+import type { Blog, PublicComment } from '@/lib/types';
 import NewsletterCTA from '@/components/NewsletterCTA';
 import StoryPressPostCard from '@/components/StoryPressPostCard';
 import { getSiteSettings } from '@/lib/site-settings';
-import { BLOG_DETAIL_COLUMNS, BLOG_RELATED_COLUMNS, categoryHref, BLOG_ADJACENT_COLUMNS, isStoryPressCardCategory } from '@/lib/constants';
+import { BLOG_DETAIL_COLUMNS, BLOG_RELATED_COLUMNS, categoryHref, BLOG_ADJACENT_COLUMNS, isStoryPressCardCategory, COMMENT_PUBLIC_COLUMNS } from '@/lib/constants';
 import { getNZSeasonLabel } from '@/lib/date-helpers';
 import { optimizeContentImages } from '@/lib/image-url';
 import ViewTracker from './ViewTracker';
@@ -142,6 +142,22 @@ async function getRelatedBlogs(currentSlug: string, relatedSlugs?: string[] | nu
     .filter((b): b is NonNullable<typeof b> => Boolean(b)) as ContinuePost[];
 }
 
+/**
+ * 승인된 댓글 — 서버에서 미리 읽어 HTML 에 넣는다(2026-12-05). 예전엔 화면이 뜬 뒤 /api/comments 로만 불러와
+ * 「소스 보기」·검색 로봇에게 댓글이 보이지 않았다. 컬럼은 GET /api/comments 와 같은 상수(email 없음).
+ * 실패해도 글은 떠야 하므로 빈 목록으로 넘기고, 클라이언트가 마운트 후 한 번 더 불러온다.
+ */
+async function getApprovedComments(blogId: number): Promise<PublicComment[]> {
+  const { data, error } = await supabase
+    .from('comments')
+    .select(COMMENT_PUBLIC_COLUMNS)
+    .eq('blog_id', blogId)
+    .eq('approved', true)
+    .order('created_at', { ascending: true });
+  if (error) console.error('getApprovedComments:', error.message);
+  return (data ?? []) as PublicComment[];
+}
+
 async function getBlog(slug: string): Promise<Blog | null> {
   const now = new Date().toISOString();
   const { data, error } = await supabase
@@ -229,7 +245,7 @@ export default async function BlogDetailPage(
 
   const isLetter = Boolean(blog.letter_to);
   const adminDb = createPublicAdminClient();
-  const [relatedBlogs, adjacent, drawerNext, drawerLatest, latestNewsletterRes, settings] = await Promise.all([
+  const [relatedBlogs, adjacent, drawerNext, drawerLatest, latestNewsletterRes, settings, comments] = await Promise.all([
     getRelatedBlogs(blog.slug, blog.related_slugs),
     getAdjacentBlogs(blog),
     getDrawerNext(blog),
@@ -242,6 +258,7 @@ export default async function BlogDetailPage(
       .limit(1)
       .maybeSingle(),
     getSiteSettings(),
+    getApprovedComments(blog.id),
   ]);
   const latestNewsletter = latestNewsletterRes.data as { subject: string; issue_number: string } | null;
   const ctaCopyB = settings.newsletter_cta_copy_b || 'Be the first to receive our next letter.';
@@ -697,7 +714,7 @@ export default async function BlogDetailPage(
               paddingTop: 48,
               paddingBottom: 48,
             }}>
-              <CommentSection blogId={blog.id} />
+              <CommentSection blogId={blog.id} initialComments={comments} />
             </div>
 
             {/* 아카이브 전체 날짜순 이전·다음 — 사진을 뺀 글자 한 줄(2026-11-09 합의 Q4). 독자의 "다음 글"은 위 이어 읽기가

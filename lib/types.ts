@@ -133,6 +133,9 @@ export interface Comment {
   blog?: { title: string; slug: string };
 }
 
+/** 공개 화면에 나가는 댓글 — email·approved 가 없다(`COMMENT_PUBLIC_COLUMNS` 와 1:1). */
+export type PublicComment = Pick<Comment, 'id' | 'blog_id' | 'name' | 'content' | 'created_at' | 'parent_id' | 'is_admin'>;
+
 export interface FamilyMember {
   id: number;
   name: string;
