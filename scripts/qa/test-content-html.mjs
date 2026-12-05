@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {
   stripHtml, readingMinutes, slugifyHeading, addHeadingIds,
   wrapKeyTakeaways, sanitizeFaq, toParagraphs, isTakeawaysHeading,
-  absolutizeUrls, imageMimeOf, htmlToMarkdown, stripXmlIllegal, fillImageAlts,
+  absolutizeUrls, imageMimeOf, htmlToMarkdown, stripXmlIllegal, fillImageAlts, stripNearBlackInlineColor,
 } from '../../lib/content-html.mjs';
 
 let failed = 0;
@@ -165,6 +165,38 @@ check('공백뿐인 alt 는 채운다', fillImageAlts('<img alt="  " src="a">', 
 check('figcaption 우선', fillImageAlts('<figure><img src="a" alt=""><figcaption>Albany <b>library</b> entrance</figcaption></figure>', 'T'), '<figure><img alt="Albany library entrance" src="a"><figcaption>Albany <b>library</b> entrance</figcaption></figure>');
 check('따옴표 이스케이프', fillImageAlts('<img src="a">', 'Mum "says" hi'), '<img alt="Mum &quot;says&quot; hi — photo 1" src="a">');
 check('빈 입력', fillImageAlts('', 'T'), '');
+
+// stripNearBlackInlineColor — 붙여 넣은 글의 거의-검정 글씨색(다크 모드에서 사라지던 글)
+check('거의 검정 rgb → style 속성째 제거',
+  stripNearBlackInlineColor('<p><span style="color: rgb(23, 22, 22);">hi</span></p>'), '<p><span>hi</span></p>');
+check('실제 DB 값 4종 모두',
+  ['rgb(23, 22, 22)', 'rgb(20, 20, 19)', 'rgb(28, 28, 28)', 'rgb(18, 18, 18)'].map((c) => stripNearBlackInlineColor(`<em style="color: ${c}">x</em>`)),
+  ['<em>x</em>', '<em>x</em>', '<em>x</em>', '<em>x</em>']);
+check('다른 선언은 남긴다',
+  stripNearBlackInlineColor('<span style="font-size: 20px; color: rgb(28, 28, 28);">x</span>'), '<span style="font-size: 20px;">x</span>');
+check('hex·rgba·공백 구분 표기도',
+  [stripNearBlackInlineColor('<b style="color:#111">x</b>'), stripNearBlackInlineColor('<b style="color: #1a1a1a;">x</b>'),
+    stripNearBlackInlineColor('<b style="color: rgba(0, 0, 0, 0.87)">x</b>'), stripNearBlackInlineColor('<b style="color: rgb(20 20 19)">x</b>')],
+  ['<b>x</b>', '<b>x</b>', '<b>x</b>', '<b>x</b>']);
+check('의도한 색(브랜드 갈색)은 그대로',
+  stripNearBlackInlineColor('<em style="color: rgb(138, 107, 79);">Whānau</em>'), '<em style="color: rgb(138, 107, 79);">Whānau</em>');
+check('경계: 60 은 제거, 61 은 유지',
+  [stripNearBlackInlineColor('<i style="color: rgb(60, 60, 60)">x</i>'), stripNearBlackInlineColor('<i style="color: rgb(61, 60, 60)">x</i>')],
+  ['<i>x</i>', '<i style="color: rgb(61, 60, 60)">x</i>']);
+check('background-color 는 color 가 아니다',
+  stripNearBlackInlineColor('<td style="background-color: rgb(10, 10, 10);">x</td>'), '<td style="background-color: rgb(10, 10, 10);">x</td>');
+check('바탕색이 함께 있으면 글씨색을 남긴다(형광펜 위 검정 글씨)',
+  stripNearBlackInlineColor('<mark style="background-color: rgb(249, 236, 139); color: rgb(20, 20, 19);">x</mark>'),
+  '<mark style="background-color: rgb(249, 236, 139); color: rgb(20, 20, 19);">x</mark>');
+check('color: inherit·투명·밝은 색은 그대로',
+  [stripNearBlackInlineColor('<mark style="color: inherit;">x</mark>'), stripNearBlackInlineColor('<b style="color: rgba(0, 0, 0, 0)">x</b>'),
+    stripNearBlackInlineColor('<b style="color: rgb(226, 232, 240);">x</b>')],
+  ['<mark style="color: inherit;">x</mark>', '<b style="color: rgba(0, 0, 0, 0)">x</b>', '<b style="color: rgb(226, 232, 240);">x</b>']);
+check('다른 속성은 건드리지 않는다',
+  stripNearBlackInlineColor('<a href="/x" style="color: rgb(18, 18, 18);" class="k" data-style="color: #000">x</a>'),
+  '<a href="/x" class="k" data-style="color: #000">x</a>');
+check('style 없는 HTML·빈 입력은 그대로',
+  [stripNearBlackInlineColor('<p>plain</p>'), stripNearBlackInlineColor(''), stripNearBlackInlineColor(null)], ['<p>plain</p>', '', null]);
 
 console.log(failed ? `\n🔴 ${failed} 실패` : '\n✅ 전부 통과');
 process.exit(failed ? 1 : 0);

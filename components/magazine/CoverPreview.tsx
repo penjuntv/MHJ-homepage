@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { getFilterCss } from '@/lib/magazine-themes';
 import { nextImageUrl, nextImageSrcSet } from '@/lib/image-url';
+import { readableInk } from '@/lib/color-contrast';
 
 interface CoverPreviewProps {
   title: string;
@@ -37,6 +38,10 @@ export function firstCoverImage(cover_images: (string | null | undefined)[] | nu
   return (cover_images ?? []).filter(Boolean)[0] || image_url || '';
 }
 
+/* 표지 작은 글씨 대비 보정 (2026-12-06, PeNnY 결정: "작은 글씨만 자동 진하게") — 관리자가 호마다 고르는
+   보조 글씨색(sub_color)이 표지 배경과 너무 비슷해 발행 6개 호 모두 1.6~2.8:1 이었다(AA 작은 글씨 4.5:1).
+   큰 글씨(MHJ·제목·연도 = accent)와 배경·사진은 그대로 두고 작은 글씨만 lib/color-contrast 로 보정한다. */
+
 export default function CoverPreview({
   title,
   year,
@@ -61,8 +66,8 @@ export default function CoverPreview({
 
   const copyText = cover_copy || cover_subtitle;
   const accentHex = accent_color || '#1A1A1A';
-  // 보조 글씨(the·부제·기여자·월·Vol·지역명) 색. 관리자에서 이슈별로 지정.
-  const subHex = sub_color || '#8B7D6B';
+  // 보조 글씨(the·부제·기여자·월·Vol·지역명) 색. 관리자에서 이슈별로 지정 — 배경과 4.5:1 이 안 되면 자동 보정.
+  const subHex = readableInk(sub_color || '#8B7D6B', bg_color || '#F5F0EA');
   const filterCss = getFilterCss(cover_filter);
   const isCarousel = allImages.length >= 2;
 
@@ -261,7 +266,7 @@ export default function CoverPreview({
                 </span>
               )).reduce((acc: React.ReactNode[], el, i, arr) => {
                 acc.push(el);
-                if (i < arr.length - 1) acc.push(<span key={`sep-${i}`} style={{ fontSize: '10px', color: '#C4B9AC' }}> · </span>);
+                if (i < arr.length - 1) acc.push(<span key={`sep-${i}`} style={{ fontSize: '10px', color: subHex }}> · </span>);
                 return acc;
               }, [])}
             </div>

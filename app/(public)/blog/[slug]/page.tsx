@@ -24,7 +24,8 @@ import ScrollDepthTracker from './ScrollDepthTracker';
 import ReadingProgress from './ReadingProgress';
 import { formatDate, formatNZDate } from '@/lib/utils';
 import {
-  stripHtml, readingMinutes, addHeadingIds, wrapKeyTakeaways, sanitizeFaq, toParagraphs, fillImageAlts
+  stripHtml, readingMinutes, addHeadingIds, wrapKeyTakeaways, sanitizeFaq, toParagraphs, fillImageAlts,
+  stripNearBlackInlineColor,
 } from '@/lib/content-html.mjs';
 import { searchTitle, schemaHeadline, ogImageAlt } from '@/lib/search-title.mjs';
 
@@ -286,7 +287,10 @@ export default async function BlogDetailPage(
 
   // 본문 변환은 렌더 직전에만: 이미지 최적화 → H2 앵커 id(+목차 목록) → Key takeaways 박스.
   // 목차와 앵커가 같은 통과에서 나오므로 서로 어긋날 수 없다.
-  const { html: contentWithIds, headings } = addHeadingIds(fillImageAlts(optimizeContentImages(blog.content), blog.title));
+  // 붙여 넣은 글의 거의-검정 인라인 글씨색은 먼저 뺀다 — 다크 모드에서 글이 사라지던 원인(2026-12-06).
+  const { html: contentWithIds, headings } = addHeadingIds(
+    fillImageAlts(optimizeContentImages(stripNearBlackInlineColor(blog.content)), blog.title),
+  );
   const articleHtml = wrapKeyTakeaways(contentWithIds);
   // H2 가 3개 미만이면 목차가 본문보다 길어 보인다(실측: 84편 중 3개+ 는 31편).
   const toc = headings.length >= 3 ? headings : [];
