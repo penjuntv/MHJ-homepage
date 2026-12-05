@@ -886,6 +886,27 @@ textarea::placeholder {
   font-size: inherit !important;
 }
 
+/* 인포블록 템플릿의 옅은 회색 글씨(#9CA3AF, 흰 배경 2.4:1 · AA 4.5 미달) — DB 의 37편 info_block_html 에
+   인라인으로 박혀 있어 화면에서 토큰 회색(--text-tertiary, 4.66:1↑)으로 올린다(2026-12-06 대비 감사).
+   다크 모드는 아래 `.dark .blog-info-block [style]` 가 이미 --text 로 덮는다(특이도가 더 높아 그쪽이 이긴다). */
+.blog-info-block [style*="color:#9ca3af" i],
+.blog-info-block [style*="color: #9ca3af" i],
+/* 출처 줄("education.govt.nz" 등) #D4D0C8 은 1.45:1 — 26편 31곳 */
+.blog-info-block [style*="color:#d4d0c8" i],
+.blog-info-block [style*="color: #d4d0c8" i] {
+  color: var(--text-tertiary) !important;
+}
+/* 표 머리글은 옅은 베이지 배경 위라 --text-tertiary 로도 4.37:1(--text-secondary 는 4.24:1 로 더 낮다) — 본문색으로 */
+.blog-info-block th[style*="color:#9ca3af" i],
+.blog-info-block th[style*="color: #9ca3af" i] {
+  color: var(--text) !important;
+}
+/* 노란 배지 글씨 #92700A(3.7:1) — 같은 계열의 짙은 호박색 */
+.blog-info-block [style*="color:#92700a" i],
+.blog-info-block [style*="color: #92700a" i] {
+  color: #78350F !important;
+}
+
 /* 블로그 본문 기본 스타일 (blog/[slug]/page.tsx 인라인 style 대체) */
 /* 본문 서체 = Literata(D4, 2026-11-10 docs/specs/blog-post-detail-2026-11.md). 한글은 Noto 로 넘어간다.
    18px·400 = 656px 폭에서 한 줄 영문 70~75자. 소제목·라벨은 아래에서 산세리프로 되돌린다. */
@@ -1335,6 +1356,17 @@ textarea::placeholder {
 .dark .blog-content h2,
 .dark .blog-content h3 {
   color: var(--text);
+}
+
+/* 붙여 넣은 본문의 거의-검정 인라인 글씨색(다크에서 1.1:1 로 사라지던 글, 7편 28곳)은 CSS 가 아니라
+   렌더 직전 `stripNearBlackInlineColor`(lib/content-html.mjs)가 뺀다 — 색 값이 무엇이든 잡힌다(2026-12-06). */
+/* 브랜드 갈색 강조(Whānau 등)는 다크에서 4.05:1 — 다크용 밝은 갈색으로 */
+.dark .blog-content [style*="color: rgb(138, 107, 79)"] {
+  color: var(--mhj-brown-dark) !important;
+}
+/* 노란 형광펜(mark)은 글씨색이 inherit 라 다크에선 흰 글씨가 노란 바탕 위(1.1:1) — 형광펜 안만 어둡게 */
+.dark .blog-content mark {
+  color: var(--bg) !important;
 }
 
 

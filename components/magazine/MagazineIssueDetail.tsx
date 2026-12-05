@@ -3,6 +3,10 @@ import type { Magazine, Article } from '@/lib/types';
 import { ChevronLeft } from 'lucide-react';
 import PageThumbnail from './PageThumbnail';
 import DeferUntilNear from './DeferUntilNear';
+import { readableInk } from '@/lib/color-contrast';
+
+/** 카드 라벨(Cover·Article) 색 — 호 강조색이 카드 바탕(#FDFCFA)에서 4.5:1 이 안 되면 자동 보정(2026-12-06). */
+const kickerInk = (accent: string | null | undefined) => readableInk(accent || '#8A6B4F', '#FDFCFA');
 
 interface Props {
   magazine: Magazine;
@@ -70,7 +74,7 @@ const DETAIL_CSS = `
   font-family: "Inter", sans-serif;
   font-size: 11px; font-weight: 600;
   letter-spacing: 0.3em; text-transform: uppercase;
-  color: #9B9590;
+  color: #6E6862;
   margin: 0;
 }
 
@@ -86,7 +90,7 @@ const DETAIL_CSS = `
 .mid-sub {
   font-family: "Inter", sans-serif;
   font-size: 14px; font-weight: 400;
-  color: #9B9590;
+  color: #6E6862;
   margin: 0;
 }
 
@@ -101,7 +105,7 @@ const DETAIL_CSS = `
   .mid-meta-row { justify-content: flex-start; }
 }
 .mid-meta-row .dot { width: 3px; height: 3px; background: #9B9590; border-radius: 50%; flex-shrink: 0; }
-.mid-editor { color: #9B9590; }
+.mid-editor { color: #6E6862; }
 
 .mid-cta {
   display: inline-flex; align-items: center; justify-content: center;
@@ -128,7 +132,7 @@ const DETAIL_CSS = `
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.08em;
-  color: #9B9590;
+  color: #6E6862;
   text-decoration: none;
   padding: 4px 0;
   transition: color 0.15s;
@@ -139,7 +143,7 @@ const DETAIL_CSS = `
   font-family: "Inter", sans-serif;
   font-size: 11px; font-weight: 600;
   letter-spacing: 0.35em; text-transform: uppercase;
-  color: #9B9590;
+  color: #6E6862;
   margin: 0 0 24px;
   display: flex; align-items: center; gap: 14px;
 }
@@ -161,6 +165,7 @@ const DETAIL_CSS = `
 
 .mid-card {
   display: block;
+  /* 이 바탕색을 바꾸면 파일 위쪽 kickerInk 의 '#FDFCFA' 도 같이 바꿀 것 — 라벨 대비를 이 색 기준으로 잰다 */
   background: #FDFCFA;
   border-radius: 6px;
   overflow: hidden;
@@ -203,7 +208,7 @@ const DETAIL_CSS = `
 .mid-card-author {
   font-family: "Inter", sans-serif;
   font-size: 12px; font-weight: 400;
-  color: #9B9590;
+  color: #6E6862;
   margin: 0;
 }
 
@@ -325,7 +330,7 @@ export default function MagazineIssueDetail({ magazine, articles, pageMap }: Pro
                 <div className="mid-card-meta">
                   <p
                     className="mid-kicker"
-                    style={{ color: magazine.accent_color || '#8A6B4F' }}
+                    style={{ color: kickerInk(magazine.accent_color) }}
                   >
                     Cover
                   </p>
@@ -347,7 +352,7 @@ export default function MagazineIssueDetail({ magazine, articles, pageMap }: Pro
                 <div className="mid-card-meta">
                   <p
                     className="mid-kicker"
-                    style={{ color: magazine.accent_color || '#8A6B4F' }}
+                    style={{ color: kickerInk(magazine.accent_color) }}
                   >
                     Contents
                   </p>
@@ -376,7 +381,7 @@ export default function MagazineIssueDetail({ magazine, articles, pageMap }: Pro
                     <div className="mid-card-meta">
                       <p
                         className="mid-kicker"
-                        style={{ color: magazine.accent_color || '#8A6B4F' }}
+                        style={{ color: kickerInk(magazine.accent_color) }}
                       >
                         {art.kicker?.trim() || kickerFor(art.template)}
                       </p>
