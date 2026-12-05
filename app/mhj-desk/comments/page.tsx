@@ -77,8 +77,27 @@ function BlogCommentsTab() {
       .then(({ count }) => setPendingCount(count ?? 0));
   }, [load, filter]);
 
+  /**
+   * 공개 글 페이지는 승인 댓글을 서버 HTML 에 미리 넣고 ISR(600초)로 캐시한다(2026-12-05).
+   * 승인·삭제·답글 직후 해당 글 경로를 새로 고쳐야 라이브에 바로 보인다. 실패해도 600초 뒤엔 반영된다.
+   */
+  async function revalidateBlogs(commentIds: number[]) {
+    const slugs = Array.from(new Set(
+      comments.filter(c => commentIds.includes(c.id)).map(c => c.blog?.slug).filter((s): s is string => !!s),
+    ));
+    if (!slugs.length) return;
+    try {
+      await fetch('/api/revalidate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: slugs.map(s => `/blog/${s}`) }),
+      });
+    } catch {}
+  }
+
   async function approve(id: number) {
     await supabase.from('comments').update({ approved: true }).eq('id', id);
+    await revalidateBlogs([id]);
     load();
     setPendingCount(c => Math.max(0, c - 1));
   }
@@ -86,6 +105,7 @@ function BlogCommentsTab() {
   async function remove(id: number) {
     if (!confirm('이 댓글을 삭제하시겠습니까? 답글도 함께 삭제됩니다.')) return;
     await supabase.from('comments').delete().eq('id', id);
+    await revalidateBlogs([id]);
     load();
   }
 
@@ -101,6 +121,7 @@ function BlogCommentsTab() {
       approved: true,
       content: replyContent.trim(),
     });
+    await revalidateBlogs([replyTo.id]); // 답글은 부모 댓글과 같은 글
     setReplyTo(null);
     setReplyContent('');
     setReplying(false);
@@ -111,6 +132,7 @@ function BlogCommentsTab() {
     const ids = Array.from(selected);
     if (!ids.length) return;
     await supabase.from('comments').update({ approved: true }).in('id', ids);
+    await revalidateBlogs(ids);
     setSelected(new Set());
     load();
   }
@@ -120,6 +142,7 @@ function BlogCommentsTab() {
     if (!ids.length) return;
     if (!confirm(`${ids.length}개 댓글을 삭제하시겠습니까?`)) return;
     await supabase.from('comments').delete().in('id', ids);
+    await revalidateBlogs(ids);
     setSelected(new Set());
     load();
   }

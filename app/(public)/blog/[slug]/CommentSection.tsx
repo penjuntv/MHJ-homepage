@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import type { Comment } from '@/lib/types';
+// 공개 화면 댓글에는 email·approved 가 없다 — 서버가 props 로 넘기는 행과 /api/comments 응답 모양 그대로.
+import type { PublicComment as Comment } from '@/lib/types';
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -469,20 +470,33 @@ function CommentItem({
 }
 
 /* ── 메인 CommentSection ─────────────────────── */
-export default function CommentSection({ blogId }: { blogId: number }) {
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [loading, setLoading] = useState(true);
+/**
+ * 승인 댓글은 서버(page.tsx getApprovedComments)가 미리 읽어 `initialComments` 로 넘긴다 —
+ * 그래서 「소스 보기」·검색 로봇도 댓글을 본다(2026-12-05). 마운트 때 다시 불러오지 않는다:
+ * 관리자 승인·삭제·답글이 글 경로를 revalidate 하므로(mhj-desk/comments) 서버 HTML 이 곧 최신이다.
+ * 다시 불러오기는 댓글·답글 제출 직후에만.
+ */
+export default function CommentSection({
+  blogId,
+  initialComments,
+}: {
+  blogId: number;
+  initialComments: Comment[];
+}) {
+  const [comments, setComments] = useState<Comment[]>(initialComments);
   const [mounted, setMounted] = useState(false);
 
   const fetchComments = useCallback(async () => {
-    setLoading(true);
-    const res = await fetch(`/api/comments?blog_id=${blogId}`);
-    const data = await res.json();
-    setComments(Array.isArray(data) ? data : []);
-    setLoading(false);
+    try {
+      const res = await fetch(`/api/comments?blog_id=${blogId}`);
+      if (!res.ok) return; // 실패하면 지금 보이는 목록을 그대로 둔다(빈 목록으로 지우지 않는다)
+      const data = await res.json();
+      if (Array.isArray(data)) setComments(data);
+    } catch {
+      /* 네트워크 오류 — 지금 목록 유지 */
+    }
   }, [blogId]);
 
-  useEffect(() => { fetchComments(); }, [fetchComments]);
   useEffect(() => { setMounted(true); }, []);
 
   // 최상위 댓글과 답글 분리
@@ -531,11 +545,7 @@ export default function CommentSection({ blogId }: { blogId: number }) {
         </div>
 
         {/* 댓글 목록 */}
-        {loading ? (
-          <p style={{ fontSize: 13, color: 'var(--text-tertiary)', textAlign: 'center', padding: '32px 0' }}>
-            Loading comments...
-          </p>
-        ) : totalCount === 0 ? (
+        {totalCount === 0 ? (
           <p style={{
             fontSize: 13,
             color: 'var(--text-secondary)',

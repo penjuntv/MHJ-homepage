@@ -93,6 +93,13 @@ export const BLOG_RELATED_COLUMNS =
   'id, title, author, date, image_url, category, slug, view_count';
 
 /**
+ * 공개 댓글 목록 컬럼 — 글 상세 서버 렌더(page.tsx)와 GET /api/comments 가 함께 쓴다.
+ * ⚠ email·approved 는 절대 넣지 말 것: 이 행들은 그대로 클라이언트 컴포넌트 props(=HTML 안 RSC 데이터)로 나간다.
+ * `lib/types.ts` 의 PublicComment 와 1:1.
+ */
+export const COMMENT_PUBLIC_COLUMNS = 'id, blog_id, name, content, created_at, parent_id, is_admin';
+
+/**
  * 캐러셀 API(app/api/carousel/*) 전용 — `components/carousel/types.ts` 의
  * CarouselBlogRow 와 1:1. 라우트가 `data as CarouselBlogRow` 로 캐스팅하므로
  * 여기서 컬럼이 빠져도 tsc 는 침묵한다 — 인터페이스에 필드를 추가하면
