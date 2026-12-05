@@ -48,11 +48,18 @@ const ImageGridNode = Node.create({
         parseHTML: el => Array.from(el.querySelectorAll('img')).map(img => img.getAttribute('src') || ''),
         renderHTML: () => ({}),
       },
+      // 사진 설명(alt) — urls 와 같은 순서. 예전엔 여기서 읽지 않아 편집기에서 한 번 열어 저장하면
+      // DB 에 넣어 둔 설명이 alt="" 로 지워졌다(2026-12-06).
+      alts: {
+        default: [],
+        parseHTML: el => Array.from(el.querySelectorAll('img')).map(img => img.getAttribute('alt') || ''),
+        renderHTML: () => ({}),
+      },
     };
   },
   parseHTML() { return [{ tag: 'div[data-layout]' }]; },
   renderHTML({ node }) {
-    const { layout, urls } = node.attrs as { layout: string; urls: string[] };
+    const { layout, urls, alts } = node.attrs as { layout: string; urls: string[]; alts?: string[] };
     const cols: Record<string, string> = { '2': '1fr 1fr', '3': '1fr 1fr 1fr', '1+2': '1fr 1fr' };
     const classes: Record<string, string> = { '2': 'image-grid grid-2', '3': 'image-grid grid-3', '1+2': 'image-grid grid-1-2' };
     const dom = document.createElement('div');
@@ -61,7 +68,7 @@ const ImageGridNode = Node.create({
     dom.style.cssText = `display:grid;grid-template-columns:${cols[layout] ?? '1fr 1fr'};gap:8px;margin:24px 0;`;
     (urls || []).forEach((url: string, i: number) => {
       const img = document.createElement('img');
-      img.src = url; img.alt = '';
+      img.src = url; img.alt = (alts?.[i] ?? '').trim();
       img.style.cssText = 'width:100%;border-radius:12px;object-fit:cover;height:100%;' +
         (layout === '1+2' && i === 0 ? 'grid-row:span 2;' : '');
       dom.appendChild(img);
@@ -231,9 +238,46 @@ const PullQuoteNode = Node.create({
    CUSTOM NODE VIEWS
 ════════════════════════════════════════ */
 
-function ImageGridView({ node, selected }: NodeViewProps) {
-  const { layout, urls } = node.attrs as { layout: string; urls: string[] };
+/**
+ * 사진 설명(alt) 입력 칸 — 독자 화면에는 안 보이고 화면 낭독기·구글 이미지·AI 검색이 읽는다.
+ * 비워 두면 공개 화면이 캡션 → "제목 — photo N" 으로 채우는데, 주간 SEO 감사가 그 자동 대체문을 경고한다.
+ */
+const ALT_PLACEHOLDER = '사진 설명(영어) — 무엇이 보이는지 한 문장. 아이 이름은 쓰지 않기';
+function AltInput({ value, onChange, label, width = '100%' }: {
+  value: string; onChange: (v: string) => void; label?: string; width?: string;
+}) {
+  return (
+    <label contentEditable={false} style={{ display: 'flex', alignItems: 'center', gap: 6, width, maxWidth: '100%', marginTop: 6 }}>
+      <span style={{
+        flexShrink: 0, fontSize: 9, fontWeight: 900, letterSpacing: 1, padding: '2px 6px', borderRadius: 4,
+        background: value.trim() ? '#ECFDF5' : '#FEF3C7', color: value.trim() ? '#047857' : '#B45309',
+      }}>{label ?? 'ALT'}</span>
+      <input
+        type="text"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={ALT_PLACEHOLDER}
+        aria-label={label ? `${label} 사진 설명` : '사진 설명'}
+        style={{
+          flex: 1, minWidth: 0, padding: '4px 6px', border: '1px solid #E2E8F0', borderRadius: 6,
+          outline: 'none', background: '#fff', fontSize: 12, color: '#334155',
+          fontFamily: 'var(--font-inter), Inter, sans-serif',
+        }}
+      />
+    </label>
+  );
+}
+
+function ImageGridView({ node, selected, updateAttributes }: NodeViewProps) {
+  const { layout, urls, alts } = node.attrs as { layout: string; urls: string[]; alts?: string[] };
   const safe = urls || [];
+  const safeAlts = safe.map((_, i) => alts?.[i] ?? '');
+  const missing = safeAlts.filter(a => !a.trim()).length;
+  const setAlt = (i: number, v: string) => {
+    const next = [...safeAlts];
+    next[i] = v;
+    updateAttributes({ alts: next });
+  };
   const cols = layout === '3' ? 'repeat(3,1fr)' : '1fr 1fr';
   return (
     <NodeViewWrapper>
@@ -249,10 +293,21 @@ function ImageGridView({ node, selected }: NodeViewProps) {
             overflow: 'hidden',
           }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            <img src={url} alt={safeAlts[i]} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
           </div>
         ))}
       </div>
+      {selected ? (
+        <div contentEditable={false} style={{ marginTop: -8, marginBottom: 16 }}>
+          {safe.map((_, i) => (
+            <AltInput key={i} label={`사진 ${i + 1}`} value={safeAlts[i]} onChange={v => setAlt(i, v)} />
+          ))}
+        </div>
+      ) : missing > 0 ? (
+        <p contentEditable={false} style={{ margin: '-8px 0 16px', fontSize: 11, color: '#B45309' }}>
+          사진 설명 {missing}개 비어 있음 — 사진 묶음을 눌러 채우기
+        </p>
+      ) : null}
     </NodeViewWrapper>
   );
 }
@@ -339,6 +394,7 @@ function ImageNodeView({ node, updateAttributes, selected }: NodeViewProps) {
   const align: string = node.attrs.align ?? 'center';
   const width: string = node.attrs.width ?? '100%';
   const caption: string = node.attrs.caption ?? '';
+  const alt: string = node.attrs.alt ?? '';
   const showCaptionInput = selected || !!caption;
   const justifyMap: Record<string, string> = { left: 'flex-start', center: 'center', right: 'flex-end' };
   return (
@@ -367,6 +423,13 @@ function ImageNodeView({ node, updateAttributes, selected }: NodeViewProps) {
           }}
         />
       )}
+      {selected ? (
+        <AltInput width={width} value={alt} onChange={v => updateAttributes({ alt: v })} />
+      ) : !alt.trim() && !caption.trim() ? (
+        <p contentEditable={false} style={{ margin: '4px 0 0', fontSize: 11, color: '#B45309' }}>
+          사진 설명 비어 있음 — 사진을 눌러 채우기
+        </p>
+      ) : null}
     </NodeViewWrapper>
   );
 }
@@ -403,6 +466,8 @@ const CustomImage = ImageExtension.extend({
       'data-align': align,
       'data-width': node.attrs.width ?? '100%',
     });
+    // 묶음 사진(imageGrid)과 같이 앞뒤 공백을 지워 저장한다.
+    if (typeof imgAttrs.alt === 'string') imgAttrs.alt = imgAttrs.alt.trim();
     if (caption) {
       return [
         'figure', { class: 'blog-figure', 'data-align': align },
@@ -484,7 +549,7 @@ function SlotArea({ slot, onFile, onUrl, label }: {
 interface Props { content: string; onChange: (html: string) => void; placeholder?: string; }
 
 type ImageLayout = '1' | '2' | '3' | '1+2';
-interface SlotState { url: string; uploading: boolean; }
+interface SlotState { url: string; uploading: boolean; alt?: string; }
 type InsertModalType = 'youtube' | 'maps' | 'cta' | null;
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -592,7 +657,7 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
     setImageModal(prev => {
       if (!prev) return prev;
       const slots = [...prev.slots];
-      slots[slotIdx] = { url: publicUrl, uploading: false };
+      slots[slotIdx] = { ...slots[slotIdx], url: publicUrl, uploading: false };
       return { ...prev, slots };
     });
   };
@@ -602,12 +667,13 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
     const filled = imageModal.slots.filter(s => s.url);
     if (filled.length === 0) { alert('이미지를 업로드하세요.'); return; }
     const urls = filled.map(s => s.url);
+    const alts = filled.map(s => (s.alt ?? '').trim());
     if (imageModal.layout === '1' || urls.length === 1) {
-      editor.chain().focus().setImage({ src: urls[0] }).run();
+      editor.chain().focus().setImage({ src: urls[0], alt: alts[0] }).run();
     } else {
       editor.chain().focus().insertContent({
         type: 'imageGrid',
-        attrs: { layout: imageModal.layout, urls },
+        attrs: { layout: imageModal.layout, urls, alts },
       }).run();
     }
     setImageModal(null);
@@ -994,17 +1060,39 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
             gap: 12, marginBottom: 24,
           }}>
             {imageModal.slots.map((slot, idx) => (
-              <SlotArea key={idx}
-                slot={slot}
-                label={imageModal.layout === '1+2' && idx === 0 ? '큰 이미지' : `이미지 ${idx + 1}`}
-                onFile={f => uploadSlotImage(idx, f)}
-                onUrl={u => setImageModal(prev => {
-                  if (!prev) return prev;
-                  const slots = [...prev.slots];
-                  slots[idx] = { ...slots[idx], url: u };
-                  return { ...prev, slots };
-                })}
-              />
+              <div key={idx}>
+                <SlotArea
+                  slot={slot}
+                  label={imageModal.layout === '1+2' && idx === 0 ? '큰 이미지' : `이미지 ${idx + 1}`}
+                  onFile={f => uploadSlotImage(idx, f)}
+                  onUrl={u => setImageModal(prev => {
+                    if (!prev) return prev;
+                    const slots = [...prev.slots];
+                    slots[idx] = { ...slots[idx], url: u };
+                    return { ...prev, slots };
+                  })}
+                />
+                {slot.url && (
+                  <textarea
+                    value={slot.alt ?? ''}
+                    onChange={e => setImageModal(prev => {
+                      if (!prev) return prev;
+                      const slots = [...prev.slots];
+                      slots[idx] = { ...slots[idx], alt: e.target.value };
+                      return { ...prev, slots };
+                    })}
+                    placeholder={ALT_PLACEHOLDER}
+                    aria-label={`이미지 ${idx + 1} 사진 설명`}
+                    rows={2}
+                    style={{
+                      width: '100%', marginTop: 6, padding: '8px 10px', borderRadius: 10, resize: 'vertical',
+                      border: `1px solid ${(slot.alt ?? '').trim() ? '#e2e8f0' : '#FCD34D'}`,
+                      fontSize: 12, lineHeight: 1.4, outline: 'none', background: '#f8fafc', boxSizing: 'border-box',
+                      fontFamily: 'inherit',
+                    }}
+                  />
+                )}
+              </div>
             ))}
           </div>
 
