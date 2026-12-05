@@ -10,18 +10,23 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const blogId = searchParams.get('blog_id');
 
-  if (!blogId) {
+  // 숫자가 아닌 blog_id 는 DB 까지 보내지 않는다 — 예전엔 ?blog_id=abc 가 500 + DB 오류 문구 노출이었다(2026-12-05).
+  const id = Number(blogId);
+  if (!blogId || !Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ error: 'blog_id required' }, { status: 400 });
   }
 
   const { data, error } = await supabase
     .from('comments')
     .select(COMMENT_PUBLIC_COLUMNS)
-    .eq('blog_id', Number(blogId))
+    .eq('blog_id', id)
     .eq('approved', true)
     .order('created_at', { ascending: true });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('GET /api/comments:', error.message);
+    return NextResponse.json({ error: 'Could not load comments.' }, { status: 500 });
+  }
   return NextResponse.json(data ?? []);
 }
 
@@ -40,6 +45,14 @@ export async function POST(req: NextRequest) {
 
   if (!blog_id || !name || !email || !content) {
     return NextResponse.json({ error: 'All fields are required.' }, { status: 400 });
+  }
+  if (typeof name !== 'string' || typeof email !== 'string' || typeof content !== 'string') {
+    return NextResponse.json({ error: 'All fields are required.' }, { status: 400 });
+  }
+  const blogIdNum = Number(blog_id);
+  const parentIdNum = parent_id == null || parent_id === '' ? null : Number(parent_id);
+  if (!Number.isInteger(blogIdNum) || blogIdNum <= 0 || (parentIdNum !== null && (!Number.isInteger(parentIdNum) || parentIdNum <= 0))) {
+    return NextResponse.json({ error: 'Invalid comment target.' }, { status: 400 });
   }
 
   // 유효성 검사
@@ -67,19 +80,23 @@ export async function POST(req: NextRequest) {
   }
 
   const insertData: Record<string, unknown> = {
-    blog_id: Number(blog_id),
+    blog_id: blogIdNum,
     name: trimName,
     email: trimEmail,
     content: trimContent,
     approved: false,
   };
-  if (parent_id) {
-    insertData.parent_id = Number(parent_id);
+  if (parentIdNum !== null) {
+    insertData.parent_id = parentIdNum;
   }
 
   const { error } = await supabase.from('comments').insert(insertData);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    // DB 오류 문구(제약 이름 등)는 밖으로 내보내지 않는다.
+    console.error('POST /api/comments:', error.message);
+    return NextResponse.json({ error: 'Could not save your comment. Please try again.' }, { status: 500 });
+  }
 
 
   return NextResponse.json(
