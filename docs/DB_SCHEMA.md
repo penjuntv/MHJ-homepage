@@ -263,6 +263,30 @@ service_role 로 쓴다, `docs/sql/anon_write_grant_sweep.sql`), **select 정책
 가린다(2026-08-24, `page_events_admin_guard`). 어드민이 아닌 `authenticated` 호출자는 에러가 아니라
 **빈 결과셋**을 받는다 — 대시보드가 비어 보이면 권한부터 의심할 것.
 
+#### 봇으로 보이는 세션 제외 (2026-12-13, 마이그레이션 `page_events_bot_like_session_exclusion`)
+2026-10-26 주부터 direct 세션이 주 5~50 → 138~399 로 뛰었다 — 해외(US·CN·HK·SG·BR…) 데스크탑, 세션당 페이지뷰 1개,
+세션마다 다른 URL. 평범한 Chrome UA 로 자바스크립트까지 실행하는 크롤러라 `/api/track` 의 `isBot(UA)` 을 통과한다.
+그래서 두 겹으로 거른다. **원본 행은 지우지 않는다.**
+
+1. **수집**: `lib/first-party.ts` `isAutomatedBrowser()` — `navigator.webdriver` 또는 `isBot(UA)` 이면 비콘이 보내지 않는다
+   (조회수 `canCountView` 와 같은 판별). webdriver 표시를 숨기는 크롤러는 못 잡는다.
+2. **리포트**: 리포트 RPC 4개가 `mhj_bot_like_sessions(since)` 의 세션을 **이벤트째** 뺀다. 규칙(리포트 기간 안의 이벤트로 판정):
+   - 페이지뷰가 **정확히 1개**이고
+   - 그 페이지뷰의 `medium` 이 **direct**(null 포함)이고
+   - `engagement`·`scroll`·`read_complete`·`outbound`·`click` 이 **하나도 없다**(`vitals` 는 보지 않는다).
+
+   `mhj_bot_like_sessions` 는 security invoker · anon/authenticated execute 회수 — 리포트 RPC(definer) 안에서만 쓴다.
+   SQL 원본 `docs/sql/page_events_bot_exclusion_2026-12-13.sql`.
+
+적용 결과(48일): direct 세션 1,594 → 391. organic·email·social 은 변화 없음.
+
+⚠️ **한계** — 숫자를 읽을 때 감안할 것:
+- 창을 닫을 때 체류(engagement)·스크롤 이벤트를 보내는 봇은 남는다(10/26~12/13 해외 데스크탑 direct 약 340세션).
+- 1초 안에 나가고 스크롤도 안 한 **실제** direct 방문자도 빠진다(10/26 이전 8주 NZ 31세션 — 운영자 테스트와 구분 불가).
+- 지금 보고 있는 방문자는 떠나며 체류 이벤트를 보내기 전까지 오늘 수치에서 잠시 빠진다.
+- 원본 행을 직접 세는 스크립트(`scripts/report-traffic-snapshot.mjs` 등)에는 이 규칙이 없다 — RPC 숫자와 다를 수 있다.
+- QA 에서 자체 통계 전송을 검사하려면 `navigator.webdriver` 를 숨겨야 한다(`scripts/qa/test-cookie-consent.mjs` 참고).
+
 호출부: `app/mhj-desk/insights/page.tsx` — 클라이언트 컴포넌트가 `lib/supabase-browser.ts`
 (anon key + 쿠키 세션)로 `.rpc()` 호출 → 실행 롤은 `authenticated`.
 
