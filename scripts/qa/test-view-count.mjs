@@ -25,6 +25,16 @@ eq('아이폰 사파리는 로봇 아님', isBot(IPHONE), false);
 eq('Googlebot 은 로봇', isBot('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'), true);
 eq('PageSpeed·Lighthouse 는 로봇', isBot(`${CHROME} Chrome-Lighthouse`), true);
 eq('헤드리스 크롬은 로봇', isBot(CHROME.replace('Chrome/', 'HeadlessChrome/')), true);
+// 2026-12-14 오탐 수정 — 사람 기기·앱 안 브라우저는 로봇 아님, 같은 회사 크롤러는 그대로 로봇
+const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36';
+eq('Pinterest 앱 안 브라우저(iOS)는 로봇 아님', isBot('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [Pinterest/iOS]'), false);
+eq('Pinterest 앱 안 브라우저(Android)는 로봇 아님', isBot(`${ANDROID} [Pinterest/Android]`), false);
+eq('CUBOT 폰은 로봇 아님', isBot(ANDROID.replace('Pixel 8', 'CUBOT X30')), false);
+eq('CUBOT 폰(소문자·밑줄)도 로봇 아님', isBot(ANDROID.replace('Pixel 8', 'Cubot_KingKong_9')), false);
+eq('Pinterestbot 은 로봇', isBot('Mozilla/5.0 (compatible; Pinterestbot/1.0; +http://www.pinterest.com/bot.html)'), true);
+eq('옛 Pinterest 크롤러는 로봇', isBot('Pinterest/0.2 (+http://www.pinterest.com/bot.html)'), true);
+eq('CUBOT 이름이 있어도 헤드리스면 로봇', isBot(ANDROID.replace('Pixel 8', 'CUBOT X30').replace('Chrome/', 'HeadlessChrome/')), true);
+eq('isBot 을 두 번 불러도 같은 답(전역 정규식 상태 없음)', [isBot(ANDROID.replace('Pixel 8', 'CUBOT X30')), isBot(ANDROID.replace('Pixel 8', 'CUBOT X30'))], [false, false]);
 
 // ② 연결
 const tracker = readFileSync(new URL('../../app/(public)/blog/[slug]/ViewTracker.tsx', import.meta.url), 'utf8');

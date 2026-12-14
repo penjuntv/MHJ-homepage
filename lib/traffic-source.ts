@@ -176,11 +176,18 @@ export function deriveSource(referrer: string | null | undefined, siteHost: stri
 }
 
 // 알려진 봇/크롤러 UA 패턴 (수집에서 제외)
-const BOT_UA = /(bot|crawler|spider|crawl|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|pinterest|redditbot|whatsapp|telegrambot|discordbot|headlesschrome|phantomjs|python-requests|curl\/|wget\/|axios\/|node-fetch|go-http-client|lighthouse|gtmetrix|pingdom|uptimerobot|vercelbot|monitis|newrelicpinger)/i;
+// 'pinterest' 는 2026-12-14 에 뺐다 — Pinterest 앱 안 브라우저(UA 끝 "[Pinterest/iOS]"·"[Pinterest/Android]")의
+// 실제 독자까지 잡았다. Pinterest 크롤러("Pinterestbot/1.0", "Pinterest/0.2 (+…/bot.html)")는 'bot' 으로 그대로 잡힌다.
+const BOT_UA = /(bot|crawler|spider|crawl|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|redditbot|whatsapp|telegrambot|discordbot|headlesschrome|phantomjs|python-requests|curl\/|wget\/|axios\/|node-fetch|go-http-client|lighthouse|gtmetrix|pingdom|uptimerobot|vercelbot|monitis|newrelicpinger)/i;
+
+// 사람 기기인데 BOT_UA 에 걸리는 이름 — 판정 전에 UA 에서 지운다(2026-12-14).
+// CUBOT: 안드로이드 폰 제조사("Android 10; CUBOT X30") — 'bot' 에 걸렸다.
+// lookbehind((?<!cu)bot) 대신 지우기를 쓰는 이유: 이 파일은 클라이언트에도 실리고, iOS Safari 16.4 미만은 lookbehind 정규식에서 문법 오류가 난다.
+const HUMAN_DEVICE_TOKENS = /cubot/gi;
 
 export function isBot(ua: string | null | undefined): boolean {
   if (!ua) return true; // UA 없는 요청은 대개 봇/스크립트
-  return BOT_UA.test(ua);
+  return BOT_UA.test(ua.replace(HUMAN_DEVICE_TOKENS, ''));
 }
 
 export function parseDevice(ua: string | null | undefined): 'mobile' | 'tablet' | 'desktop' {
