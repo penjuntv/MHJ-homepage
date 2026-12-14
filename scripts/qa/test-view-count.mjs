@@ -32,9 +32,17 @@ eq('ViewTracker 는 조회수를 올리기 전에 canCountView 를 묻는다',
   /if \(!canCountView\(\)\) return;[\s\S]*increment_view_count/.test(tracker), true);
 const fp = readFileSync(new URL('../../lib/first-party.ts', import.meta.url), 'utf8');
 const fn = fp.match(/export function canCountView\(\)[\s\S]*?\n}\n/)?.[0] ?? '';
+const auto = fp.match(/function isAutomatedBrowser\(\)[\s\S]*?\n}\n/)?.[0] ?? '';
 eq('canCountView 는 운영자 제외 기기를 뺀다', /isOptedOut\(\)/.test(fn), true);
-eq('canCountView 는 자동 브라우저(webdriver)를 뺀다', /navigator\.webdriver/.test(fn), true);
-eq('canCountView 는 서버와 같은 isBot 으로 로봇을 뺀다', /isBot\(navigator\.userAgent\)/.test(fn), true);
+eq('canCountView 는 자동 브라우저 판별(isAutomatedBrowser)을 거친다', /isAutomatedBrowser\(\)/.test(fn), true);
+eq('isAutomatedBrowser 는 자동 브라우저(webdriver)를 뺀다', /navigator\.webdriver/.test(auto), true);
+eq('isAutomatedBrowser 는 서버와 같은 isBot 으로 로봇을 뺀다', /isBot\(navigator\.userAgent\)/.test(auto), true);
+
+// ③ 1st-party 분석 전송도 같은 판별을 거친다(2026-12-13 — page_events 에 크롤러가 쌓이던 문제)
+for (const name of ['sendEvent', 'sendBeaconEvent']) {
+  const body = fp.match(new RegExp(`export function ${name}\\([\\s\\S]*?\\n}\\n`))?.[0] ?? '';
+  eq(`${name} 은 자동 브라우저면 보내지 않는다`, /isAutomatedBrowser\(\)\) return;/.test(body), true);
+}
 
 console.log(`\n${fail ? '❌' : '✅'} ${pass} 통과 · ${fail} 실패`);
 process.exit(fail ? 1 : 0);

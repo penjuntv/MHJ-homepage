@@ -87,11 +87,20 @@ function isOptedOut(): boolean {
  */
 export function canCountView(): boolean {
   if (typeof window === 'undefined' || isOptedOut()) return false;
+  return !isAutomatedBrowser();
+}
+
+/**
+ * 자동 브라우저(Playwright·Puppeteer 등, navigator.webdriver=true)이거나 로봇 UA 인가.
+ * 조회수(canCountView)와 1st-party 분석 전송(sendEvent·sendBeaconEvent)이 함께 쓴다(2026-12-13).
+ * 한계: webdriver 표시를 숨기는 크롤러는 못 잡는다 → 리포트 RPC 가 세션 모양으로 한 번 더 거른다
+ * (docs/DB_SCHEMA.md §page_events "봇으로 보이는 세션 제외"). 판별이 실패하면 자동으로 본다(보내지 않음).
+ */
+function isAutomatedBrowser(): boolean {
   try {
-    if (navigator.webdriver) return false;
-    return !isBot(navigator.userAgent);
+    return navigator.webdriver === true || isBot(navigator.userAgent);
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -134,7 +143,7 @@ export interface TrackPayload {
 
 /** 표준 전송(페이지 이동·클릭 등). fetch keepalive 사용. */
 export function sendEvent(payload: TrackPayload): void {
-  if (typeof window === 'undefined' || isOptedOut()) return;
+  if (typeof window === 'undefined' || isOptedOut() || isAutomatedBrowser()) return;
   const body = buildBody(payload);
   try {
     fetch('/api/track', {
@@ -151,7 +160,7 @@ export function sendEvent(payload: TrackPayload): void {
 
 /** 언로드 시점 전송(체류시간 flush). sendBeacon 우선, 실패 시 keepalive fetch. */
 export function sendBeaconEvent(payload: TrackPayload): void {
-  if (typeof window === 'undefined' || isOptedOut()) return;
+  if (typeof window === 'undefined' || isOptedOut() || isAutomatedBrowser()) return;
   const body = buildBody(payload);
   try {
     if (navigator.sendBeacon) {

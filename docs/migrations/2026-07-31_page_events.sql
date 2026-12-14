@@ -11,7 +11,10 @@
 --         2) page_events_revoke_anon_rpc — anon 개별 grant 회수 (§4 하단)
 --         3) page_events_admin_guard     — mhj_is_admin() + RPC 4개 재정의 (§5)
 --
--- 실행 방법: Supabase Dashboard → SQL Editor 에 이 파일 전체를 붙여넣고 Run.
+-- ⚠️ 2026-12-13: 리포트 RPC 4개의 **현재** 정의는 docs/sql/page_events_bot_exclusion_2026-12-13.sql 이다
+--    (봇으로 보이는 direct 세션 제외). 이 파일의 §4·§5 를 다시 실행하면 그 제외가 조용히 사라진다 — 재실행 금지.
+--    다시 만들 일이 있으면 이 파일 다음에 위 파일을 이어서 실행할 것.
+-- 실행 방법(최초 1회 기록): Supabase Dashboard → SQL Editor 에 이 파일 전체를 붙여넣고 Run.
 --           (프로젝트: vpayqdatpqajsmalpfmq)
 --           한 번만 실행하면 됨. 이미 존재하면 IF NOT EXISTS 로 안전하게 skip.
 --

@@ -289,6 +289,8 @@ export default function InsightsPage() {
           <p style={{ fontSize: 11, color: '#94A3B8', marginTop: 20, lineHeight: 1.6 }}>
             ※ 검색엔진별 상세 키워드는 <a href="https://search.google.com/search-console?resource_id=https%3A%2F%2Fwww.mhj.nz" target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB' }}>Search Console</a> ·
             채널 종합은 <a href="https://analytics.google.com" target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB' }}>GA4</a> 참조. 이 페이지는 사이트가 직접 수집한 유입원·체류시간입니다.
+            <br />※ 페이지 1개만 열고 체류·스크롤이 없는 직접 유입은 봇으로 보고 집계에서 뺍니다(2026-12-13~, 원본은 보관 · docs/DB_SCHEMA.md §page_events).
+            그래서 지금 읽는 중인 방문자는 페이지를 떠날 때까지 잠시 빠질 수 있습니다.
           </p>
         </>
       )}

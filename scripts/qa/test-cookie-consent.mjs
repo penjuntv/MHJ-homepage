@@ -44,8 +44,17 @@ const browser = await chromium.launch();
 /** 시간대·화면 폭별 새 브라우저 — 요청 카운터가 붙는다. */
 async function session(timezoneId, width = 1440, colorScheme = 'light') {
   const height = width >= 1024 ? 900 : width >= 768 ? 1024 : 844;
-  const ctx = await browser.newContext({ timezoneId, viewport: { width, height }, colorScheme, locale: 'en-NZ' });
+  // 자체 통계는 자동 브라우저(navigator.webdriver)·로봇 UA(헤드리스 기본 UA 는 'HeadlessChrome')면 보내지 않는다
+  // (2026-12-13 봇 제외, lib/first-party.ts isAutomatedBrowser). 이 검사는 "사람 방문자의 동의·전송 동작"을 보므로
+  // 보통 크롬 UA 를 쓰고 webdriver 표시를 숨긴다 — 안 그러면 ① NZ 전송 > 0 이 실패하고 ② 거절 뒤 0 이 엉뚱한 이유로 통과한다.
+  const ctx = await browser.newContext({
+    timezoneId, viewport: { width, height }, colorScheme, locale: 'en-NZ',
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+  });
   const counts = { ga: 0, track: 0 };
+  await ctx.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
+  });
   await ctx.route('**/*', (route) => {
     const url = route.request().url();
     if (/googletagmanager\.com|google-analytics\.com/.test(url)) {
