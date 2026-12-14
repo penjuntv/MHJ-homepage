@@ -38,16 +38,17 @@ jobs:
       - uses: actions/checkout@v4
 
       # Node 24(npm 11) — 2026-11-22. package-lock.json 은 npm 11 로 만들어진다(11-01 패키지 정리부터).
-      # npm 10(Node 22)의 `npm ci` 는 optional 인 @tiptap bubble/floating-menu 의 peer(@floating-ui/dom)가
-      # lock 에 없다고 설치를 거부해, 11-01~11-15 감사 14단계가 한 번도 돌지 못했다(이슈 #176).
       # 로컬 개발도 Node 24·npm 11 이다. 22 로 되돌리지 말 것.
+      # 11-01~11-15 감사가 한 번도 못 돈 원인(이슈 #176)은 lock 에 @floating-ui/dom 이 빠진 것이었다 —
+      # 2026-12-14 PR #246 에서 lock 을 고쳐 `--omit=optional` 우회를 뺐다. `npm ci` 가 다시 "Missing … from lock file"
+      # 로 실패하면 우회를 되살리지 말고 npm 11 `npm install --package-lock-only` 로 lock 을 맞출 것.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
 
       - name: 의존성 설치
-        run: npm ci --omit=optional
+        run: npm ci
 
       - name: Playwright Chromium 설치
         run: npx playwright install chromium --with-deps
