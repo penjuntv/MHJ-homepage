@@ -5,6 +5,11 @@
 운영: PeNnY(조상목, 기자 출신) · Yussi(유희종, 사회복지학 석사) · 세 딸(사이트 표기는 Min/Hyun/Jin).
 Live: www.mhj.nz · Repo: penjuntv/MHJ-homepage · Supabase project: vpayqdatpqajsmalpfmq
 
+## ⛔ 언어 — 최우선 절대 규칙 (2026-12-15 사용자 지시)
+**사용자에게 보이는 모든 글은 한국어로 쓴다. 예외 없음.** 작업 보고·중간 진행 한 줄·결과 요약·질문(AskUserQuestion 질문과 선택지 포함)·에러 설명 전부.
+긴 작업·도구 호출이 이어진 뒤에도, 세션이 재시작·요약된 뒤에도 마찬가지다. 2026-12-14~15 에 보고·질문을 영어로 내보내 사용자를 크게 화나게 했다 — 다시는 없어야 한다.
+영어는 코드·명령·파일명·고유명사·인용한 원문(제목·메타 설명 문구 등)에만 쓰고, 필요하면 괄호로 한국어 풀이를 단다. 커밋 메시지·PR 설명도 기존 관례대로 한국어.
+
 ## 기술 스택 (package.json 과 어긋나기 쉬운 것만)
 Next.js 15.5 App Router · React 19 · Tailwind 3.4(v3 문법, `@theme` 아님) · TipTap 3.x.
 AI: Gemini 2.5 Flash = **`@google/genai`** (구 `@google/generative-ai` 아님 — AI Insight, ai-seo). 키는 `GOOGLE_AI_API_KEY` 하나. ai-seo 는 2026-11-01 Claude 에서 옮겼다(운영에 `ANTHROPIC_API_KEY` 없음) — `@anthropic-ai/sdk` 는 더 이상 의존성이 아니다.
