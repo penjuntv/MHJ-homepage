@@ -9,6 +9,7 @@ Live: www.mhj.nz · Repo: penjuntv/MHJ-homepage · Supabase project: vpayqdatpqa
 **사용자에게 보이는 모든 글은 한국어로 쓴다. 예외 없음.** 작업 보고·중간 진행 한 줄·결과 요약·질문(AskUserQuestion 질문과 선택지 포함)·에러 설명 전부.
 긴 작업·도구 호출이 이어진 뒤에도, 세션이 재시작·요약된 뒤에도 마찬가지다. 2026-12-14~15 에 보고·질문을 영어로 내보내 사용자를 크게 화나게 했다 — 다시는 없어야 한다.
 영어는 코드·명령·파일명·고유명사·인용한 원문(제목·메타 설명 문구 등)에만 쓰고, 필요하면 괄호로 한국어 풀이를 단다. 커밋 메시지·PR 설명도 기존 관례대로 한국어.
+규칙만으로는 2026-12-20 에 또 영어 보고가 나가서 Stop hook `.claude/hooks/korean-report-guard.mjs` 가 강제한다 — 이번 턴의 글이 영어면 막고 한국어로 다시 쓰게 한다. 회귀 테스트 `scripts/qa/test-korean-report-guard.mjs`.
 
 ## 기술 스택 (package.json 과 어긋나기 쉬운 것만)
 Next.js 15.5 App Router · React 19 · Tailwind 3.4(v3 문법, `@theme` 아님) · TipTap 3.x.
@@ -48,7 +49,7 @@ compact 시 유지할 것: 현재 브랜치 · 건드린 파일 · 실패 중인
 
 ## Claude Code 운영 메모
 - 멀티툴 repo: Claude Code(`.claude/`) · Codex(`.codex/`) · Antigravity(루트 `AGENTS.md`, 읽기전용 QA). 설정은 서로 별개.
-- 강제 규칙은 프롬프트가 아니라 hook 로 추가한다: `.claude/hooks/` 의 safety-gate(Bash)·scope-guard/name-guard/mag-unit-guard/select-star-guard(Edit/Write/MultiEdit)·ts-check(PostToolUse)·session-summary(Stop).
+- 강제 규칙은 프롬프트가 아니라 hook 로 추가한다: `.claude/hooks/` 의 safety-gate(Bash)·scope-guard/name-guard/mag-unit-guard/select-star-guard(Edit/Write/MultiEdit)·ts-check(PostToolUse)·korean-report-guard·session-summary(Stop).
 - select-star-guard 는 공개 표면(`app/`, mhj-desk 제외)의 `blogs` `select('*')` 를 차단한다(2026-09-04 P0 재발 방지). 짝이 되는 CI 는 `scripts/audit-select-star.mjs`(source-guard.yml + 주간 site-audit ⑧), 훅 자체의 회귀 테스트는 `scripts/qa/test-select-star-guard.sh`. 공개 blogs 쿼리는 `lib/constants.ts` 의 `BLOG_*_COLUMNS` 를 쓸 것.
 - API 인증 규칙(2026-09-08): 관리자 전용 API 는 `middleware.ts` matcher 에 열거(getUser + MFA, JSON 401/403), 공개 API 는 파일 첫 줄에 `// PUBLIC_ROUTE_OK: 이유`. 둘 다 없으면 `scripts/audit-api-auth.mjs`(source-guard)가 PR 을 막는다. 요청 제한은 `lib/rate-limit.ts`. **로그인 ≠ 관리자**(2026-10-13): 같은 Supabase 의 YuStudy 는 가입이 열려 있다 — middleware 는 `lib/admin.ts`(관리자 이메일)로, DB 는 `public.mhj_is_admin()` 으로 가른다(둘은 한 벌). 새 RLS 정책에 `TO authenticated USING (true)` 금지 → `(SELECT public.mhj_is_admin())`. 기록 `docs/sql/admin_only_policies_2026-10-13.sql`.
 - 스킬 `.claude/skills/`·`.agents/skills/`(인벤토리 `docs/AGENTS.md`) · 서브에이전트 `.claude/agents/`.
