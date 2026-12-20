@@ -30,6 +30,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/qa/test-select-star-guard.sh
 
+      # 보고 언어 hook(Stop) — 영어 보고는 막고, 영어 인용·코드가 섞인 한국어 보고는 통과시키는지. 2026-12-20.
+      - name: korean-report-guard 훅 회귀 테스트
+        if: ${{ !cancelled() }}
+        run: node scripts/qa/test-korean-report-guard.mjs
+
       # 주간 site-audit ⑪(공개 페이지 실측)의 판정·exit 코드를 로컬 HTTP 서버로 실증한다 — 네트워크 불필요.
       - name: audit-live-pages 판정·exit 코드 테스트
         if: ${{ !cancelled() }}

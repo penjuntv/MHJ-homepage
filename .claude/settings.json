@@ -48,6 +48,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "node .claude/hooks/korean-report-guard.mjs"
+          },
+          {
+            "type": "command",
             "command": "bash .claude/hooks/session-summary.sh"
           }
         ]
