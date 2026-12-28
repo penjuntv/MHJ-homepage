@@ -37,10 +37,12 @@ const AS_JSON = process.argv.includes('--json');
 //   /magazine/2026-03             → MagazineIssueDetail (기사 모드 이슈 상세, 기사 카드 링크)
 //   /magazine/2026-03?page=1      → MagazineSpreadViewer (페이지 넘김 리더)
 //   /magazine/2026-03/lunchboxes  → 기사 단독 페이지
-//   /magazine/2026-01             → MagazineViewer PDF 모드 (legacy PNG 이슈 — 공개 기사 0)
+// 넷째 갈래 MagazineViewer PDF 모드는 **지금 감사 밖이다**(2026-12-28). 표본이던 /magazine/2026-01 이
+// 비공개(published=false)가 되어 404 → "측정 무효"로 ⑬ 전체가 실패했고, PDF 가 붙은 호(2025-12·2026-01)가
+// 둘 다 비공개라 대신 쓸 공개 호도 없다. 독자에게도 안 보이는 화면이다. PDF 가 붙은 호를 공개하면 그 경로를 다시 넣을 것.
 // MagazineViewer 의 기사 그리드(ArticleGridCard)는 PDF 와 공개 기사를 **둘 다** 가진 비-legacy
 // 이슈에서만 그려진다. 2026-09-11 기준 그런 이슈가 없어 이 감사로는 볼 수 없다(DESIGN_RULES §15.5).
-const MAGAZINE_PAGES = ['/magazine/2026-03', '/magazine/2026-03?page=1', '/magazine/2026-03/lunchboxes', '/magazine/2026-01'];
+const MAGAZINE_PAGES = ['/magazine/2026-03', '/magazine/2026-03?page=1', '/magazine/2026-03/lunchboxes'];
 const PAGES = arg('pages', ['/', '/blog', '/blog/fearless-four', '/about', '/magazine', ...MAGAZINE_PAGES, '/gallery', '/storypress', '/privacy'].join(',')).split(',');
 const VIEWPORTS = [{ label: 'desktop', width: 1440, height: 900 }, { label: 'mobile', width: 390, height: 844 }];
 
