@@ -1,0 +1,193 @@
+/* 관리자 셸(왼쪽 메뉴) + 대시보드 — docs/specs/desk-dashboard-2027-01.md
+   나머지 관리자 화면이 밝은 색을 직접 쓰므로 셸도 테마를 따라 뒤집히지 않는 고정 토큰을 쓴다.
+   globals.css 의 변수(--text 등)를 쓰면 다크 모드 기기에서 셸만 어두워진다. */
+.shell {
+  --desk-bg: #FAF8F5;
+  --desk-card: #FFFFFF;
+  --desk-rail: #F5F0EB;
+  --desk-text: #1A1A1A;
+  --desk-muted: #666C77;      /* rail 위 4.66:1 */
+  --desk-line: #E9E3DB;
+  --desk-data: #3E5F4A;
+  --desk-before: #8F887C;     /* 이전 기간 점선, 카드 위 3.5:1 */
+  --desk-unknown: #C9C2B7;
+  --desk-warn: #9A4B12;       /* warn-bg 위 5.5:1 */
+  --desk-warn-bg: #FBEFE3;
+  --desk-brand: #8A6B4F;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--desk-bg);
+  color: var(--desk-text);
+}
+.shell :focus-visible { outline: 2px solid var(--desk-data); outline-offset: 2px; }
+
+/* ── 왼쪽 메뉴 ── */
+.topbar, .scrim { display: none; }
+.rail {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; z-index: 50;
+  display: flex; flex-direction: column;
+  padding: 20px 12px 16px;
+  background: var(--desk-rail); border-right: 1px solid var(--desk-line);
+}
+.logo {
+  font: 400 24px/1.3 var(--font-display); letter-spacing: 0.05em; color: var(--desk-brand);
+  text-decoration: none;
+}
+.rail .logo { padding: 0 12px 12px; }
+.navLink {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 12px; border-radius: 8px;
+  font-size: 14px; line-height: 20px; color: #4B4F57; text-decoration: none;
+}
+.navLink:hover { background: rgba(255, 255, 255, 0.6); }
+.navLink[aria-current] { background: var(--desk-card); color: var(--desk-text); font-weight: 600; }
+.badge { font-size: 12px; font-weight: 600; color: var(--desk-warn); }
+.groupLabel { display: block; padding: 12px 12px 4px; font-size: 12px; font-weight: 500; line-height: 17px; color: var(--desk-muted); }
+.external {
+  margin-top: auto; padding-top: 10px; border-top: 1px solid var(--desk-line);
+  display: grid; grid-template-columns: 1fr 1fr;
+}
+.external a, .external button {
+  padding: 5px 12px; border: 0; border-radius: 8px; background: none; text-align: left;
+  font: inherit; font-size: 13px; color: #4B4F57; text-decoration: none; cursor: pointer;
+}
+.external a:hover, .external button:hover { background: rgba(255, 255, 255, 0.6); }
+.content { min-width: 0; overflow-x: hidden; }
+
+/* 노트북 브라우저 창(높이 800 안팎)에서도 메뉴 전체가 보이게 줄 간격만 줄인다 */
+@media (min-width: 768px) and (max-height: 880px) {
+  .rail { padding: 12px 12px 8px; }
+  .rail .logo { padding-bottom: 6px; }
+  .navLink { padding-block: 3px; }
+  .groupLabel { padding: 8px 12px 2px; }
+  .external { padding-top: 6px; }
+  .external a, .external button { padding-block: 3px; }
+}
+
+/* ── 대시보드 ── */
+.page {
+  max-width: 1440px; min-height: 100vh; margin: 0 auto; padding: 24px 32px;
+  display: flex; flex-direction: column; gap: 16px;
+  font-size: 14px; line-height: 1.45; font-variant-numeric: tabular-nums; word-break: keep-all;
+}
+.header { display: flex; align-items: center; gap: 12px; }
+.header h1 { flex: 1; margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.periods { display: flex; padding: 3px; border: 1px solid var(--desk-line); border-radius: 8px; background: var(--desk-card); }
+.periods button { padding: 6px 12px; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--desk-muted); cursor: pointer; }
+.periods button[aria-pressed='true'] { background: var(--desk-rail); color: var(--desk-text); font-weight: 600; }
+.primary { padding: 10px 16px; border-radius: 8px; background: var(--desk-text); color: #fff; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.primary:hover { opacity: 0.88; }
+
+.notice {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px;
+  padding: 12px 20px; border-radius: 12px; background: var(--desk-warn-bg);
+}
+.notice h2, .notice strong { margin: 0; font-size: 14px; font-weight: 700; color: var(--desk-warn); }
+.notice ul { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 32px; margin: 0; padding: 0; list-style: none; }
+.notice li { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.notice li:only-child { flex: 1; justify-content: space-between; }
+.notice a, .notice button {
+  padding: 0; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer;
+  color: var(--desk-warn); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap;
+}
+
+.card { border: 1px solid var(--desk-line); border-radius: 12px; background: var(--desk-card); }
+.stale { opacity: 0.5; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; }
+.kpis > div { padding: 16px 24px; }
+.kpis > div + div { border-left: 1px solid var(--desk-line); }
+.kpis dd { margin: 0; color: var(--desk-muted); font-size: 13px; }
+.kpis .value { font-size: 34px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; color: var(--desk-text); }
+
+.middle { flex: 1 0 264px; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; }
+.bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.panel { display: flex; flex-direction: column; min-width: 0; padding: 18px 24px; }
+.panelHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 12px; font-size: 13px; color: var(--desk-muted); }
+.panelHead h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--desk-text); }
+.panelHead a { margin-left: auto; font-weight: 500; color: var(--desk-muted); text-decoration: none; }
+.panelHead a:hover { text-decoration: underline; }
+.empty { margin: auto 0; padding: 16px 0; color: var(--desk-muted); }
+
+/* 그래프 */
+.keyNow::before, .keyBefore::before { content: ''; display: inline-block; width: 16px; margin-right: 6px; vertical-align: middle; border-top: 2.25px solid var(--desk-data); }
+.keyBefore::before { border-top: 1.5px dashed var(--desk-before); }
+.chart { flex: 1; display: flex; flex-direction: column; min-height: 168px; padding-left: 28px; }
+.plot { position: relative; flex: 1; min-height: 140px; touch-action: pan-y; }
+.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.plot line, .plot path { vector-effect: non-scaling-stroke; }
+.plot line { stroke: var(--desk-line); }
+.plot path { fill: none; stroke-linejoin: round; }
+.lineNow { stroke: var(--desk-data); stroke-width: 2.25; }
+.lineBefore { stroke: var(--desk-before); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.yTick { position: absolute; left: -28px; transform: translateY(-50%); font-size: 12px; color: var(--desk-muted); }
+.xTicks { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: var(--desk-muted); }
+.cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--desk-before); pointer-events: none; }
+.tip {
+  position: absolute; top: 0; z-index: 1; padding: 8px 12px; border-radius: 8px; pointer-events: none;
+  background: var(--desk-text); color: #fff; font-size: 13px; white-space: nowrap;
+}
+.tip strong { display: block; font-size: 15px; }
+
+/* 유입 */
+.sources { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sourceRow { display: flex; align-items: baseline; gap: 12px; }
+.sourceRow span:first-child { flex: 1; }
+.sourceRow strong { font-weight: 600; }
+.before { min-width: 64px; text-align: right; font-size: 13px; color: var(--desk-muted); }
+.bar { height: 4px; margin-top: 4px; border-radius: 2px; background: var(--desk-data); }
+.barUnknown { background: var(--desk-unknown); }
+
+/* 글 목록 */
+.posts { margin: 0; padding: 0; list-style: none; }
+.posts li + li { border-top: 1px solid #F3EEE8; }
+.posts a { display: flex; gap: 16px; padding: 6px 0; color: inherit; text-decoration: none; }
+.posts a:hover .title { text-decoration: underline; text-underline-offset: 3px; }
+.title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.posts strong { font-weight: 600; }
+.date { color: var(--desk-muted); white-space: nowrap; }
+
+/* 글 다섯 줄 자리를 미리 잡아 불러오는 동안 위 그래프가 줄었다 늘지 않게 한다 */
+@media (min-width: 1024px) { .bottom .panel { min-height: 236px; } }
+/* 노트북 브라우저 창(1440×790)에서도 스크롤 없이 한 화면 */
+@media (min-width: 1024px) and (max-height: 880px) {
+  .page { padding-block: 16px; gap: 12px; }
+  .kpis > div { padding-block: 12px; }
+}
+@media (max-width: 1023px) {
+  .middle, .bottom { grid-template-columns: minmax(0, 1fr); }
+  .middle { flex: none; }
+  .plot { min-height: 200px; }
+}
+@media (max-width: 767px) {
+  .shell { display: block; }
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 56px; padding: 0 20px; background: var(--desk-rail); border-bottom: 1px solid var(--desk-line);
+  }
+  .topbar button { min-width: 44px; min-height: 44px; margin-right: -8px; padding: 0 8px; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: inherit; cursor: pointer; }
+  .rail { position: fixed; left: 0; bottom: 0; width: 240px; height: auto; visibility: hidden; opacity: 0; transition: opacity 0.2s ease; }
+  .railOpen { visibility: visible; opacity: 1; }
+  .railOpen + .scrim { display: block; position: fixed; inset: 0; z-index: 49; padding: 0; border: 0; background: rgba(26, 26, 26, 0.45); }
+  .navLink { min-height: 44px; }
+  .external a, .external button { min-height: 44px; display: flex; align-items: center; }
+
+  .page { padding: 16px 20px 32px; gap: 12px; }
+  .header { flex-wrap: wrap; }
+  .periods { order: 3; width: 100%; }
+  .periods button { flex: 1; min-height: 44px; }
+  .primary { min-height: 44px; display: flex; align-items: center; }
+  .notice { padding: 12px 16px; }
+  .notice ul { flex-basis: 100%; }
+  .kpis { grid-template-columns: 1fr 1fr; }
+  .kpis > div { padding: 12px 16px; }
+  .kpis > div:nth-child(3) { border-left: 0; }
+  .kpis > div:nth-child(n + 3) { border-top: 1px solid var(--desk-line); }
+  .kpis .value { font-size: 28px; }
+  .middle, .bottom { gap: 12px; }
+  .panel { padding: 16px; }
+  .sources { gap: 12px; }
+  .posts a { padding: 12px 0; }
+}
+@media (prefers-reduced-motion: reduce) { .rail { transition: none; } }
