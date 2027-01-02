@@ -2,9 +2,34 @@
 // 관리자 대시보드 계산 규칙 (2027-01-02) — lib/desk-dashboard.ts
 //   node --experimental-strip-types scripts/qa/test-desk-dashboard.mjs
 import assert from 'node:assert/strict';
-import { groupSources, splitDaily, hasPreviousPeriod, buildTodos, niceMax, nzToday, listSources, totalOf, otherPages, formatDuration, isSitePath } from '../../lib/desk-dashboard.ts';
+import { groupSources, splitDaily, hasPreviousPeriod, buildTodos, niceMax, nzToday, listSources, totalOf, otherPages, formatDuration, isSitePath, postStatus, filterPosts, deleteFailure } from '../../lib/desk-dashboard.ts';
 
 const tests = {
+  '저널 상태: 비공개 · 예약(공개 시각이 아직) · 발행'() {
+    const now = new Date('2027-01-02T00:00:00Z');
+    const st = (published, publish_at) => postStatus({ published, publish_at }, now);
+    assert.deepEqual([st(false, null), st(null, null), st(false, '2027-02-01T00:00:00Z'), st(true, '2027-02-01T00:00:00Z'), st(true, '2026-12-01T00:00:00Z'), st(true, null)],
+      ['draft', 'draft', 'draft', 'scheduled', 'published', 'published']);
+  },
+  '저널 거르기: 제목 일부 · 카테고리 · 상태를 함께 건다'() {
+    const now = new Date('2027-01-02T00:00:00Z');
+    const posts = [
+      { title: "[Y6] Hyun's Graduation ", category: 'School Log', published: true, publish_at: null },
+      { title: 'Library 100% Tour', category: 'Local Guide', published: false, publish_at: null },
+      { title: '도서관 나들이', category: 'Local Guide', published: true, publish_at: '2027-03-01T00:00:00Z' },
+    ];
+    const ids = (f) => filterPosts(posts, { search: '', category: '', status: '', ...f }, now).map(p => posts.indexOf(p));
+    assert.deepEqual(ids({}), [0, 1, 2]);
+    assert.deepEqual(ids({ search: '  GRAD ' }), [0]);
+    assert.deepEqual(ids({ search: '%' }), [1]);
+    assert.deepEqual(ids({ search: '도서관'.normalize('NFD') }), [2]);
+    assert.deepEqual(ids({ category: 'Local Guide', status: 'draft' }), [1]);
+    assert.deepEqual(ids({ status: 'scheduled' }), [2]);
+  },
+  '삭제 실패: 댓글이 물린 글은 이유를 알려 준다'() {
+    assert.match(deleteFailure({ code: '23503' }), /비공개/);
+    assert.match(deleteFailure(null), /다시 시도/);
+  },
   '유입원 목록: 같은 곳은 합치고 내부 이동은 뺀다 · 사라진 곳도 이전 값과 함께 남는다'() {
     const cur = [
       { source: 'google', medium: 'organic', sessions: 47 }, { source: 'newsletter', medium: 'email', sessions: 20 },
