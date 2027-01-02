@@ -159,3 +159,31 @@ export function formatDuration(ms: number | string | null): string {
   if (sec < 60) return `${sec}초`;
   return sec % 60 ? `${Math.floor(sec / 60)}분 ${sec % 60}초` : `${sec / 60}분`;
 }
+
+// ── 저널 목록(app/mhj-desk/blogs/page.tsx) ──
+
+export type PostStatus = 'published' | 'scheduled' | 'draft';
+export interface ListedPost { title: string; category: string; published: boolean | null; publish_at: string | null }
+
+export function postStatus(p: Pick<ListedPost, 'published' | 'publish_at'>, now = new Date()): PostStatus {
+  if (!p.published) return 'draft';
+  return p.publish_at && new Date(p.publish_at) > now ? 'scheduled' : 'published';
+}
+
+/** 빈 값은 거르지 않는다. 검색은 제목의 일부, 대소문자·앞뒤 공백 무시. */
+export function filterPosts<T extends ListedPost>(
+  posts: T[], f: { search: string; category: string; status: PostStatus | '' }, now = new Date(),
+): T[] {
+  const word = f.search.trim().normalize('NFC').toLowerCase();
+  return posts.filter((p) =>
+    (!f.category || p.category === f.category)
+    && (!f.status || postStatus(p, now) === f.status)
+    && (!word || p.title.normalize('NFC').toLowerCase().includes(word)));
+}
+
+/** 댓글·뉴스레터가 물려 있으면 DB 가 삭제를 거부한다(외래키 23503). */
+export function deleteFailure(error: { code?: string } | null): string {
+  return error?.code === '23503'
+    ? '댓글이나 뉴스레터에 연결된 글이라 지울 수 없습니다. 대신 비공개로 바꿔 주세요.'
+    : '글을 지우지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+}

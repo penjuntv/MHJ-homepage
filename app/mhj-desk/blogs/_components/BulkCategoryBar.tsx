@@ -1,9 +1,9 @@
 'use client';
 
 /**
- * 저널 글 목록의 「카테고리 일괄 변경」 막대 (2026-11-06).
+ * 저널 글 목록의 머리줄 — 전체 선택과 「카테고리 일괄 변경」 (2026-11-06, 2027-01-02 목록 카드 안으로).
  * 고르기(체크박스) → 카테고리 고르기 → 확인 창("N편을 X 카테고리로 옮깁니다") → 실행 → 결과 + 되돌리기.
- * 쓰기는 /api/blogs/bulk-category(관리자 전용, 공개 캐시 갱신까지 서버가 한다). 색은 CSS 변수만.
+ * 쓰기는 /api/blogs/bulk-category(관리자 전용, 공개 캐시 갱신까지 서버가 한다). 색은 관리자 셸의 --desk-* 만.
  */
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -11,6 +11,7 @@ import { FolderInput, Undo2, X } from 'lucide-react';
 import type { Blog } from '@/lib/types';
 import { BLOG_CATEGORIES, type BlogCategory } from '@/lib/constants';
 
+type Selectable = Pick<Blog, 'id' | 'title' | 'category' | 'published'>;
 interface Changed { id: number; slug: string | null; from: string; to: string }
 interface ApiResult {
   changed: Changed[];
@@ -53,12 +54,12 @@ export function SelectBox({ checked, indeterminate = false, onChange, label, hit
       checked={checked}
       onChange={e => onChange((e.nativeEvent as MouseEvent).shiftKey === true)}
       aria-label={label}
-      style={{ width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--accent)', margin: 0 }}
+      style={{ width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--desk-data)', margin: 0 }}
     />
   );
   if (!hitArea) return input;
   return (
-    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, margin: '-10px -6px', cursor: 'pointer' }}>
+    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, margin: '-10px -14px', cursor: 'pointer' }}>
       {input}
     </label>
   );
@@ -68,7 +69,7 @@ export default function BulkCategoryBar({
   visibleCount, selectedBlogs, allSelected, someSelected, onToggleAll, onClear, onChanged,
 }: {
   visibleCount: number;
-  selectedBlogs: Blog[];
+  selectedBlogs: Selectable[];
   allSelected: boolean;
   someSelected: boolean;
   onToggleAll: () => void;
@@ -144,45 +145,44 @@ export default function BulkCategoryBar({
 
   const btn = (primary: boolean, disabled = false) => ({
     display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36,
-    padding: '8px 16px', borderRadius: 999, fontSize: 12, fontWeight: 800,
-    border: '1px solid var(--border-medium)',
-    background: primary ? 'var(--text)' : 'var(--bg-card)',
-    color: primary ? 'var(--bg-card)' : 'var(--text-secondary)',
+    padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600,
+    border: '1px solid var(--desk-line)',
+    background: primary ? 'var(--desk-text)' : 'var(--desk-card)',
+    color: primary ? 'var(--desk-card)' : 'var(--desk-muted)',
     cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.45 : 1,
     whiteSpace: 'nowrap' as const,
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {/* 고르기 + 일괄 변경 막대 (보이는 글이 없으면 숨기되 아래 결과·되돌리기는 남긴다) */}
       {visibleCount > 0 && <div
         role="region"
         aria-label="카테고리 일괄 변경"
         style={{
           display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-          padding: '10px 14px', borderRadius: 12,
-          background: 'var(--bg-card)', border: '1px solid var(--border-medium)',
+          minHeight: 44,
         }}
       >
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer', fontSize: 13, fontWeight: 700, color: 'var(--desk-muted)' }}>
           <SelectBox checked={allSelected} indeterminate={someSelected} onChange={() => onToggleAll()} label="보이는 글 전체 선택" />
-          전체 선택 <span style={{ color: 'var(--text-tertiary)', fontWeight: 600 }}>({visibleCount}편)</span>
+          {selectedCount > 0 ? '전체 선택' : `${visibleCount}편`}
         </label>
         {selectedCount === 0 && (
-          <span className="hidden sm:inline" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Shift+클릭으로 범위 선택</span>
+          <span className="hidden sm:inline" style={{ fontSize: 13, color: 'var(--desk-muted)' }}>Shift+클릭으로 범위 선택</span>
         )}
 
         {selectedCount > 0 && (
           <>
-            <span style={{ width: 1, height: 20, background: 'var(--border-medium)' }} aria-hidden />
-            <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)' }} aria-live="polite">{selectedCount}편 선택됨</span>
+            <span style={{ width: 1, height: 20, background: 'var(--desk-line)' }} aria-hidden />
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--desk-text)' }} aria-live="polite">{selectedCount}편 선택됨</span>
             <select
               value={target}
               onChange={e => setTarget(e.target.value as BlogCategory | '')}
               aria-label="옮길 카테고리"
               style={{
-                minHeight: 36, padding: '6px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700,
-                border: '1px solid var(--border-medium)', background: 'var(--bg-card)', color: 'var(--text)', cursor: 'pointer',
+                minHeight: 36, padding: '6px 12px', borderRadius: 8, fontSize: 13, fontWeight: 700,
+                border: '1px solid var(--desk-line)', background: 'var(--desk-card)', color: 'var(--desk-text)', cursor: 'pointer',
               }}
             >
               <option value="">카테고리 고르기…</option>
@@ -209,21 +209,21 @@ export default function BulkCategoryBar({
           role="status"
           style={{
             display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap',
-            padding: '12px 14px', borderRadius: 12,
-            background: 'var(--bg-surface)', border: '1px solid var(--border-medium)', color: 'var(--text)',
+            padding: '12px 16px', borderRadius: 8,
+            background: 'var(--desk-rail)', border: '1px solid var(--desk-line)', color: 'var(--desk-text)',
           }}
         >
           <div style={{ flex: 1, minWidth: 220, fontSize: 13, lineHeight: 1.6 }}>
-            <p style={{ margin: 0, fontWeight: 800 }}>
+            <p style={{ margin: 0, fontWeight: 600 }}>
               {outcome.kind === 'moved'
                 ? `${outcome.result.changed.length}편을 ‘${outcome.target}’ 카테고리로 옮겼습니다.`
                 : `${outcome.result.changed.length}편을 원래 카테고리로 되돌렸습니다.`}
             </p>
             {outcome.result.unchanged.length > 0 && (
-              <p style={{ margin: 0, color: 'var(--text-secondary)' }}>이미 그 카테고리였던 {outcome.result.unchanged.length}편은 그대로 뒀습니다.</p>
+              <p style={{ margin: 0, color: 'var(--desk-muted)' }}>이미 그 카테고리였던 {outcome.result.unchanged.length}편은 그대로 뒀습니다.</p>
             )}
             {outcome.result.notFound.length > 0 && (
-              <p style={{ margin: 0, color: 'var(--text-secondary)' }}>찾지 못한 글 {outcome.result.notFound.length}편(이미 삭제됨?): #{outcome.result.notFound.join(', #')}</p>
+              <p style={{ margin: 0, color: 'var(--desk-muted)' }}>찾지 못한 글 {outcome.result.notFound.length}편(이미 삭제됨?): #{outcome.result.notFound.join(', #')}</p>
             )}
             {outcome.result.failed.length > 0 && (
               <p style={{ margin: 0, fontWeight: 700 }}>
@@ -234,7 +234,7 @@ export default function BulkCategoryBar({
               <p style={{ margin: 0, fontWeight: 700 }}>⚠ DB 는 바뀌었지만 공개 화면 캐시 갱신에 실패했습니다. 잠시 뒤 허브를 확인하세요.</p>
             )}
             {outcome.result.changed.length > 0 && !outcome.result.revalidateError && (
-              <p style={{ margin: 0, color: 'var(--text-tertiary)', fontSize: 12 }}>
+              <p style={{ margin: 0, color: 'var(--desk-muted)', fontSize: 13 }}>
                 {outcome.result.revalidated.length > 0 ? '홈·블로그 목록·각 글·카테고리 허브 캐시를 갱신했습니다.' : '초안만 옮겨 공개 화면은 바뀌지 않았습니다.'}
               </p>
             )}
@@ -258,7 +258,7 @@ export default function BulkCategoryBar({
           onClick={() => { if (!running) setConfirmOpen(false); }}
           style={{
             position: 'fixed', inset: 0, zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 20, background: 'var(--modal-bg)', backdropFilter: 'blur(4px)',
+            padding: 20, background: 'rgba(26, 26, 26, 0.45)',
           }}
         >
           <div
@@ -270,16 +270,15 @@ export default function BulkCategoryBar({
             style={{
               width: '100%', maxWidth: 480, maxHeight: '80vh', overflowY: 'auto',
               padding: 24, borderRadius: 12,
-              background: 'var(--bg-card)', border: '1px solid var(--border-medium)', color: 'var(--text)',
-              boxShadow: 'var(--card-shadow-hover)',
+              background: 'var(--desk-card)', border: '1px solid var(--desk-line)', color: 'var(--desk-text)',
             }}
           >
-            <h2 id="bulk-category-title" style={{ fontSize: 18, fontWeight: 900, margin: '0 0 8px' }}>
+            <h2 id="bulk-category-title" style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>
               {moving.length > 0
                 ? `${moving.length}편을 ‘${target}’ 카테고리로 옮깁니다`
                 : `옮길 글이 없습니다`}
             </h2>
-            <div style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--text-secondary)' }}>
+            <div style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--desk-muted)' }}>
               {already > 0 && <p style={{ margin: 0 }}>이미 ‘{target}’ 인 {already}편은 그대로 둡니다.</p>}
               {movingPublished > 0 && (
                 <p style={{ margin: 0 }}>발행된 {movingPublished}편은 홈·블로그 목록·카테고리 허브에 바로 반영됩니다.</p>
@@ -288,15 +287,15 @@ export default function BulkCategoryBar({
             </div>
 
             {moving.length > 0 && (
-              <ul style={{ listStyle: 'none', padding: 0, margin: '14px 0 0', borderTop: '1px solid var(--border-medium)' }}>
+              <ul style={{ listStyle: 'none', padding: 0, margin: '14px 0 0', borderTop: '1px solid var(--desk-line)' }}>
                 {moving.slice(0, PREVIEW_MAX).map(b => (
-                  <li key={b.id} style={{ display: 'flex', gap: 8, alignItems: 'baseline', padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 12 }}>
-                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--text)' }}>{b.title}</span>
-                    <span style={{ flexShrink: 0, color: 'var(--text-tertiary)' }}>{b.category} → {target}</span>
+                  <li key={b.id} style={{ display: 'flex', gap: 8, alignItems: 'baseline', padding: '8px 0', borderBottom: '1px solid var(--desk-line)', fontSize: 13 }}>
+                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--desk-text)' }}>{b.title}</span>
+                    <span style={{ flexShrink: 0, color: 'var(--desk-muted)' }}>{b.category} → {target}</span>
                   </li>
                 ))}
                 {moving.length > PREVIEW_MAX && (
-                  <li style={{ padding: '8px 0', fontSize: 12, color: 'var(--text-tertiary)' }}>외 {moving.length - PREVIEW_MAX}편</li>
+                  <li style={{ padding: '8px 0', fontSize: 13, color: 'var(--desk-muted)' }}>외 {moving.length - PREVIEW_MAX}편</li>
                 )}
               </ul>
             )}
