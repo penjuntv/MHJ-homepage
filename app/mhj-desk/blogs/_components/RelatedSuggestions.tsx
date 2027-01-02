@@ -15,10 +15,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase-browser';
 import { toast } from 'sonner';
-import { Link2, Plus, X, ArrowUp } from 'lucide-react';
+import { X, ArrowUp } from 'lucide-react';
 import { suggestLinks, bodyLinkHtml } from '@/lib/link-suggest.mjs';
 import { SITE_URL } from '@/lib/seo';
 import { READ_MORE_SLOTS } from '@/lib/read-more-picks.mjs';
+import s from './editor.module.css';
 
 interface Candidate {
   slug: string;
@@ -37,13 +38,10 @@ interface Props {
   onChange: (slugs: string[]) => void;
 }
 
-const labelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 10, fontWeight: 900, letterSpacing: 3,
-  color: '#94A3B8', textTransform: 'uppercase', marginBottom: 8,
-};
-
 export default function RelatedSuggestions({ current, selected, onChange }: Props) {
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
@@ -57,7 +55,7 @@ export default function RelatedSuggestions({ current, selected, onChange }: Prop
         .or(`publish_at.is.null,publish_at.lte.${new Date().toISOString()}`)
         .order('created_at', { ascending: false });
       if (cancelled) return;
-      if (error) { console.error('RelatedSuggestions:', error.message); setCandidates([]); return; }
+      if (error) { console.error('RelatedSuggestions:', error.message); setFailed(true); setCandidates([]); return; }
       setCandidates((data ?? []) as Candidate[]);
     })();
     return () => { cancelled = true; };
@@ -82,7 +80,7 @@ export default function RelatedSuggestions({ current, selected, onChange }: Prop
 
   const add = (slug: string) => {
     if (selected.includes(slug)) return;
-    if (selected.length >= READ_MORE_SLOTS) { toast.warning(`Read More 는 ${READ_MORE_SLOTS}편까지입니다 — 하나를 빼고 고르세요.`); return; }
+    if (selected.length >= READ_MORE_SLOTS) { toast.warning(`추천 글은 ${READ_MORE_SLOTS}편까지입니다. 하나를 빼고 고르세요.`); return; }
     onChange([...selected, slug]);
   };
   const remove = (slug: string) => onChange(selected.filter((s) => s !== slug));
@@ -115,96 +113,54 @@ export default function RelatedSuggestions({ current, selected, onChange }: Prop
   };
 
   return (
-    <div style={{ padding: '20px 24px', background: 'white', borderRadius: 20 }}>
-      <p style={{ ...labelStyle, marginBottom: 4 }}>Read More 글 고르기 · 내부 링크</p>
-      <p style={{ fontSize: 12, color: '#94A3B8', margin: '0 0 16px' }}>
-        여기서 고른 글이 본문 바로 뒤 &ldquo;Read More&rdquo; 2칸에 이 순서로 나옵니다(최대 {READ_MORE_SLOTS}편). 비는 칸은 같은 카테고리의 다음 글, 그다음 최신 글로 자동으로 채웁니다. 본문에 Read More 줄을 따로 쓸 필요는 없습니다(링크 복사는 본문 중간에 넣고 싶을 때만).
-      </p>
+    <>
+      <div className={s.label}>
+        <span>글 끝 추천 글 {selected.length}/{READ_MORE_SLOTS}</span>
+        <button type="button" className={s.link} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? '닫기' : '고르기'}</button>
+      </div>
 
-      {/* 선택된 관련 글 */}
-      {selected.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 }}>
-          {selected.map((slug, i) => {
-            // 후보 목록(발행 + 예약 통과)에 없으면 공개 페이지에서도 조용히 빠진다 —
-            // 슬러그가 바뀌었거나 발행이 취소된 경우다. 저장 전에 눈에 띄어야 한다.
-            const missing = candidates !== null && !bySlug.has(slug);
-            return (
-            <div key={slug} style={{
-              display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px',
-              background: missing ? '#FEF2F2' : '#F8FAFC', borderRadius: 12, fontSize: 13,
-              border: missing ? '1px solid #FECACA' : '1px solid transparent',
-            }}>
-              <span style={{ fontWeight: 900, color: '#94A3B8', fontSize: 11 }}>{i + 1}</span>
-              <span style={{ flex: 1, color: missing ? '#B91C1C' : '#1A1A1A' }}>
-                {bySlug.get(slug)?.title ?? slug}
-                {missing && <span style={{ fontSize: 11, fontWeight: 700, marginLeft: 6 }}>발행되지 않았거나 슬러그가 바뀜</span>}
-                {!missing && i >= READ_MORE_SLOTS && <span style={{ fontSize: 11, fontWeight: 700, marginLeft: 6, color: '#B45309' }}>화면에 안 나옴 — {READ_MORE_SLOTS}편까지만 보입니다</span>}
-              </span>
-              <button type="button" onClick={() => moveUp(i)} disabled={i === 0}
-                title="위로" aria-label={`${slug} 위로`}
-                style={{ background: 'none', border: 'none', cursor: i === 0 ? 'default' : 'pointer', color: i === 0 ? '#E2E8F0' : '#64748B', padding: 2 }}>
-                <ArrowUp size={14} />
-              </button>
-              <button type="button" onClick={() => remove(slug)} title="빼기" aria-label={`${slug} 빼기`}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8', padding: 2 }}>
-                <X size={14} />
-              </button>
-            </div>
-            );
-          })}
-        </div>
-      )}
-
-      <input
-        type="text"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="제목으로 검색 (비우면 추천순)"
-        style={{
-          width: '100%', padding: '10px 14px', borderRadius: 12, border: '1px solid #E2E8F0',
-          background: '#F8FAFC', fontSize: 13, color: '#1A1A1A', outline: 'none',
-          boxSizing: 'border-box', fontFamily: 'inherit', marginBottom: 12,
-        }}
-      />
-
-      {candidates === null && <p style={{ fontSize: 12, color: '#94A3B8', margin: 0 }}>후보 불러오는 중...</p>}
-      {candidates !== null && filtered.length === 0 && (
-        <p style={{ fontSize: 12, color: '#94A3B8', margin: 0 }}>
-          {search.trim() ? '검색 결과가 없습니다.' : '추천할 후보가 없습니다 — 제목·카테고리·태그를 채우면 후보가 잡힙니다.'}
-        </p>
-      )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {filtered.map((c) => {
-          const picked = selected.includes(c.slug);
+      {selected.length === 0 && <p>비워 두면 같은 카테고리 글로 자동으로 채웁니다.</p>}
+      <ul className={s.picked}>
+        {selected.map((slug, i) => {
+          // 후보 목록(발행 + 예약 통과)에 없으면 공개 페이지에서도 조용히 빠진다 —
+          // 슬러그가 바뀌었거나 발행이 취소된 경우다. 저장 전에 눈에 띄어야 한다.
+          const missing = candidates !== null && !failed && !bySlug.has(slug);
+          const title = bySlug.get(slug)?.title ?? slug;
           return (
-            <div key={c.slug} style={{
-              display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px',
-              border: '1px solid #F1F5F9', borderRadius: 12,
-            }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#1A1A1A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {c.title}
-                </p>
-                <p style={{ margin: '2px 0 0', fontSize: 11, color: '#94A3B8' }}>
-                  {c.category}
-                  {c.reasons.length > 0 && ` · ${c.reasons.join(' · ')}`}
-                </p>
-              </div>
-              <button type="button" onClick={() => copyLink(c)} title="본문용 링크 복사"
-                aria-label={`${c.title} 링크 복사`}
-                style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 999, border: '1px solid #E2E8F0', background: 'white', color: '#64748B', fontSize: 10, fontWeight: 900, letterSpacing: 1, cursor: 'pointer' }}>
-                <Link2 size={11} /> 링크
-              </button>
-              <button type="button" onClick={() => add(c.slug)} disabled={picked}
-                aria-label={`${c.title} 관련 글로 추가`}
-                style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 999, border: 'none', background: picked ? '#F1F5F9' : '#1A1A1A', color: picked ? '#94A3B8' : 'white', fontSize: 10, fontWeight: 900, letterSpacing: 1, cursor: picked ? 'default' : 'pointer' }}>
-                <Plus size={11} /> {picked ? '추가됨' : '관련글'}
-              </button>
-            </div>
+            <li key={slug}>
+              <span>
+                {title}
+                {missing && <small className={s.attention}>발행되지 않았거나 주소가 바뀐 글입니다</small>}
+                {!missing && i >= READ_MORE_SLOTS && <small className={s.attention}>{READ_MORE_SLOTS}편까지만 보입니다</small>}
+              </span>
+              {i > 0 && <button type="button" className={s.icon} onClick={() => moveUp(i)} aria-label={`${title} 위로`}><ArrowUp size={14} /></button>}
+              <button type="button" className={s.icon} onClick={() => remove(slug)} aria-label={`${title} 빼기`}><X size={14} /></button>
+            </li>
           );
         })}
-      </div>
-    </div>
+      </ul>
+
+      {open && (
+        <div className={s.finder}>
+          <input type="search" className={s.input} value={search} onChange={(e) => setSearch(e.target.value)} aria-label="추천 글 찾기" placeholder="제목으로 찾기 (비우면 추천순)" />
+          {candidates === null && <p>불러오는 중…</p>}
+          {failed && <p className={s.attention}>글 목록을 불러오지 못했습니다.</p>}
+          {candidates !== null && !failed && filtered.length === 0 && (
+            <p>{search.trim() ? '찾는 글이 없습니다.' : '추천할 글이 없습니다. 제목과 카테고리를 채우면 나옵니다.'}</p>
+          )}
+          <ul className={s.picked}>
+            {filtered.map((c) => (
+              <li key={c.slug}>
+                <span>{c.title}<small>{[c.category, ...c.reasons].join(' · ')}</small></span>
+                <button type="button" className={s.link} onClick={() => copyLink(c)} aria-label={`${c.title} 본문용 링크 복사`}>링크 복사</button>
+                <button type="button" className={s.link} onClick={() => add(c.slug)} disabled={selected.includes(c.slug)} aria-label={`${c.title} 추천 글로 넣기`}>
+                  {selected.includes(c.slug) ? '넣음' : '넣기'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }

@@ -546,7 +546,11 @@ function SlotArea({ slot, onFile, onUrl, label }: {
 /* ════════════════════════════════════════
    MAIN EDITOR
 ════════════════════════════════════════ */
-interface Props { content: string; onChange: (html: string) => void; placeholder?: string; }
+interface Props {
+  content: string; onChange: (html: string) => void; placeholder?: string;
+  /** 부모 높이를 채우고 본문만 안에서 움직인다(저널 글쓰기). 매거진 편집 화면은 쓰지 않는다. */
+  fill?: boolean;
+}
 
 type ImageLayout = '1' | '2' | '3' | '1+2';
 interface SlotState { url: string; uploading: boolean; alt?: string; }
@@ -571,7 +575,7 @@ function youtubeToEmbed(url: string): string {
   return url;
 }
 
-export default function TipTapEditor({ content, onChange, placeholder }: Props) {
+export default function TipTapEditor({ content, onChange, placeholder, fill = false }: Props) {
   const [uploading, setUploading] = useState(false);
 
   // Image modal
@@ -719,7 +723,10 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
     editorProps: {
       attributes: {
-        style: 'min-height:320px;outline:none;padding:20px 16px;font-size:15px;line-height:1.8;font-family:inherit;',
+        ...(fill ? { 'aria-label': '본문' } : {}),
+        style: fill
+          ? 'min-height:100%;max-width:744px;outline:none;padding:12px 32px 32px;font-size:16px;line-height:1.75;font-family:inherit;word-break:normal;'
+          : 'min-height:320px;outline:none;padding:20px 16px;font-size:15px;line-height:1.8;font-family:inherit;',
       },
       handleDOMEvents: {
         drop: (_view, event) => {
@@ -766,14 +773,16 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
   const currentHighlight = editor.getAttributes('highlight').color || '';
 
   return (
-    <div style={{ borderRadius: 16, border: '1px solid #F1F5F9', background: '#F8FAFC', overflow: 'visible', position: 'relative' }}>
+    <div className={fill ? 'tt-fill' : undefined} style={fill ? undefined : { borderRadius: 16, border: '1px solid #F1F5F9', background: '#F8FAFC', overflow: 'visible', position: 'relative' }}>
 
       {/* ── TOOLBAR ── */}
-      <div style={{
+      <div className="tt-bar" style={fill ? undefined : {
         display: 'flex', gap: 2, padding: '8px 10px',
         borderBottom: '1px solid #F1F5F9', background: 'white',
         flexWrap: 'wrap', alignItems: 'center', borderRadius: '16px 16px 0 0',
       }}>
+        {/* 휴대폰의 fill 에서는 이 묶음만 옆으로 밀린다 — "삽입" 메뉴는 밖에 있어야 펼칠 때 잘리지 않는다 */}
+        <div className="tt-tools" style={fill ? undefined : { display: 'contents' }}>
         {/* Bold / Italic / Underline / Strike */}
         <button type="button" onClick={() => editor.chain().focus().toggleBold().run()} style={btn(editor.isActive('bold'))} title="굵게"><Bold size={15} /></button>
         <button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} style={btn(editor.isActive('italic'))} title="기울임"><Italic size={15} /></button>
@@ -782,8 +791,8 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
         {sep}
 
         {/* H2 / H3 */}
-        <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} style={btn(editor.isActive('heading', { level: 2 }))} title="제목2"><Heading2 size={15} /></button>
-        <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} style={btn(editor.isActive('heading', { level: 3 }))} title="제목3"><Heading3 size={15} /></button>
+        <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} style={btn(editor.isActive('heading', { level: 2 }))} title="제목2">{fill ? '제목' : <Heading2 size={15} />}</button>
+        <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} style={btn(editor.isActive('heading', { level: 3 }))} title="제목3">{fill ? '소제목' : <Heading3 size={15} />}</button>
         {sep}
 
         {/* Text Color — 네이티브 컬러 피커 */}
@@ -801,7 +810,7 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
           </button>
           <input
             ref={colorInputRef}
-            type="color"
+            type="color" aria-label="글자 색"
             value={currentColor || '#1a1a1a'}
             style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 1, height: 1, top: 0, left: 0, padding: 0, border: 'none' }}
             onChange={e => {
@@ -829,7 +838,7 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
           </button>
           <input
             ref={highlightInputRef}
-            type="color"
+            type="color" aria-label="형광펜 색"
             value={currentHighlight || '#FEF08A'}
             style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 1, height: 1, top: 0, left: 0, padding: 0, border: 'none' }}
             onChange={e => {
@@ -858,7 +867,7 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
 
         {/* Image */}
         <button type="button" onClick={openImageModal} disabled={uploading} style={{ ...btn(false), opacity: uploading ? 0.5 : 1 }} title="이미지 삽입">
-          {uploading ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <ImageIcon size={15} />}
+          {uploading ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : fill ? '사진' : <ImageIcon size={15} />}
         </button>
 
         {/* Link */}
@@ -872,20 +881,21 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
             }
           }}
           style={btn(editor.isActive('link'))} title={editor.isActive('link') ? '링크 제거' : '링크 삽입'}>
-          {editor.isActive('link') ? <Link2Off size={15} /> : <Link2 size={15} />}
+          {fill ? (editor.isActive('link') ? '링크 빼기' : '링크') : editor.isActive('link') ? <Link2Off size={15} /> : <Link2 size={15} />}
         </button>
         {sep}
+        </div>
 
         {/* Insert Dropdown */}
         <div ref={insertMenuRef} style={{ position: 'relative' }}>
           <button type="button"
             onClick={() => setShowInsertMenu(!showInsertMenu)}
             style={{ ...btn(false), gap: 4, padding: '7px 10px', fontSize: 11, fontWeight: 700 }}>
-            삽입 <ChevronDown size={12} />
+            {fill ? '더 넣기' : '삽입'} <ChevronDown size={12} />
           </button>
           {showInsertMenu && (
             <div style={{
-              position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 200,
+              position: 'absolute', top: '100%', ...(fill ? { right: 0 } : { left: 0 }), marginTop: 4, zIndex: 200,
               background: 'white', borderRadius: 12, padding: '6px',
               boxShadow: '0 8px 32px rgba(0,0,0,0.12)', border: '1px solid #f1f5f9',
               minWidth: 160,
@@ -960,6 +970,21 @@ export default function TipTapEditor({ content, onChange, placeholder }: Props) 
 
       {/* ── EDITOR STYLES ── */}
       <style>{`
+        .tt-fill { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+        .tt-fill .tt-bar { display: flex; align-items: flex-start; flex: none; padding: 6px 24px; border-block: 1px solid #F3EEE8; }
+        .tt-fill .tt-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+        .tt-fill .tt-bar button { min-width: 32px; min-height: 32px; font-size: 13px; font-family: inherit; white-space: nowrap; }
+        .tt-fill .tiptap-editor { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+        .tt-fill .tiptap-editor > div { min-height: 100%; display: grid; }
+        .tt-fill .tiptap-editor .ProseMirror p { margin: 0 0 14px; }
+        .tt-fill .tiptap-editor .ProseMirror h2, .tt-fill .tiptap-editor .ProseMirror h3 { font-size: 20px; font-weight: 700; margin: 20px 0 8px; }
+        .tt-fill .tiptap-editor .ProseMirror h3 { font-size: 17px; }
+        @media (max-width: 767px) {
+          .tt-fill .tt-bar { padding: 4px 8px; }
+          .tt-fill .tt-tools { flex: 1; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+          .tt-fill .tt-bar button { min-width: 44px; min-height: 44px; }
+          .tt-fill .tiptap-editor .ProseMirror { padding: 12px 16px 24px !important; }
+        }
         .tiptap-editor .ProseMirror p.is-editor-empty:first-child::before {
           content: attr(data-placeholder); float: left; color: #94A3B8; pointer-events: none; height: 0;
         }
