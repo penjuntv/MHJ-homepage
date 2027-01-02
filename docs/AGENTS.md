@@ -73,9 +73,10 @@
 | ai-seo | 2026-10-22 | AI 답변 인용 — 끝난 기반(llms.txt·스키마·Bing) 재작업 금지, 질문 묶음 → 누가 인용되나 → 꺼내기 쉽게 → 재측정 |
 | referrals | 2026-10-22 | 1:1 전달 설계 — 전달 계기·복사용 문안·UTM(`direct_share`)·측정. 보상형 추천·제휴는 맞지 않음 |
 | social | 2026-10-22 | 자체 채널 게시물 — 도달 실측에서 출발(유튜브 → 넘겨지는 카드 → 스레드 시험 → 인스타), 후크·AI 티·개인정보 점검 |
+| mobile-native | 2027-01-02 | 휴대폰·태블릿 화면 진단 — 잘림·주소창 높이·넘기기와 확대 충돌·눌린 채 남는 효과. 진단만 부탁받으면 코드 수정 없음 |
 
 ### 위치 규칙
 - **원본이 `.agents/skills/` 인 스킬**: frontend-design · fact-verify. `.claude/skills/` 쪽은 심볼릭 링크(git mode 120000)다 — 원본을 지우면 링크가 전부 깨진다.
 - **외부 스킬 들이기 전**: `skill-inspector` 로 검사부터. 절차는 그 스킬 끝 "MHJ 스킬 들이기 절차".
-- **외부 출처 스킬**: copywriting · ai-seo · referrals · social 은 `coreyhaines31/marketingskills`(MIT, 커밋 e85f3cb), skill-inspector 는 `NVIDIA/SkillSpector`(Apache-2.0, 커밋 11c8b48)의 한국어·MHJ 맞춤본이다. grilling · grill-me · diagnosing-bugs 는 `mattpocock/skills`(MIT, 커밋 5beb35b)의 한국어·MHJ 맞춤 번역본이다. 각 폴더의 `UPSTREAM-LICENSE` 를 지우지 말 것(MIT 고지 의무). 자동 업데이트하지 않는다 — 원본이 바뀌어도 검토 후 손으로 반영한다. llm-council 은 원본(Karpathy·Ole Lehmann)에 라이선스가 없어 문구 없이 방법론만 가져와 새로 썼다.
+- **외부 출처 스킬**: copywriting · ai-seo · referrals · social 은 `coreyhaines31/marketingskills`(MIT, 커밋 e85f3cb), skill-inspector 는 `NVIDIA/SkillSpector`(Apache-2.0, 커밋 11c8b48)의 한국어·MHJ 맞춤본이다. grilling · grill-me · diagnosing-bugs 는 `mattpocock/skills`(MIT, 커밋 5beb35b)의 한국어·MHJ 맞춤 번역본이다. mobile-native 는 `emilkowalski/skills`(MIT, 커밋 f5ea3bc)의 한국어·MHJ 맞춤본이다. 각 폴더의 `UPSTREAM-LICENSE` 를 지우지 말 것(MIT 고지 의무). 자동 업데이트하지 않는다 — 원본이 바뀌어도 검토 후 손으로 반영한다. llm-council 은 원본(Karpathy·Ole Lehmann)에 라이선스가 없어 문구 없이 방법론만 가져와 새로 썼다.
 - **Codex 변형본**: `.agents/skills/cc-prompt-gen` · `.agents/skills/llms-txt-generator` 는 `.claude/skills/` 의 동명 스킬을 Codex 용으로 문구만 치환("Claude Code"→"Codex")한 별도 사본이다. 내용을 고치면 양쪽 다 갱신할 것.
