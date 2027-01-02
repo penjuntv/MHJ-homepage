@@ -853,10 +853,10 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
             </div>
           </div>
 
-          {/* 모바일 터치 존 (보이지 않음) + 하단 chevron pair */}
+          {/* 모바일 터치 존 (보이지 않음) + 하단 chevron pair. 확대 중엔 글을 짚는 것이라 누르지 않는다 */}
           <div
             className="mv-touch-zone mv-touch-prev"
-            onClick={goPrev}
+            onClick={zoomed ? undefined : goPrev}
             aria-hidden
             style={{
               position: 'absolute', top: 0, left: 0, bottom: 0, width: '15%',
@@ -866,7 +866,7 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
           />
           <div
             className="mv-touch-zone mv-touch-next"
-            onClick={goNext}
+            onClick={zoomed ? undefined : goNext}
             aria-hidden
             style={{
               position: 'absolute', top: 0, right: 0, bottom: 0, width: '15%',
