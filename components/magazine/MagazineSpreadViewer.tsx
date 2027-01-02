@@ -513,7 +513,8 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
       position: 'relative',
     }}>
       <style>{`
-        .mv-root { height: 100vh; height: 100dvh; }
+        /* 뷰어는 사이트 네비게이션 아래에서 시작한다 — 그만큼 빼야 지면 아래가 첫 화면에 들어온다. */
+        .mv-root { height: calc(100vh - ${SITE_NAV_H}px); height: calc(100dvh - ${SITE_NAV_H}px); }
         @keyframes mvSlideInRight { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
         @keyframes mvSlideInLeft  { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: translateX(0); } }
       `}</style>
@@ -750,7 +751,7 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
       <div className="mv-canvas" style={{
         flex: 1,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        padding: '72px 4vw 64px',
+        padding: '60px 4vw 4px', // 위 = 상단 바(57px) 자리. 합계 64 — 지면 배율(글자 크기)을 좌우한다
         boxSizing: 'border-box',
         overflowY: 'auto',
       }}>
