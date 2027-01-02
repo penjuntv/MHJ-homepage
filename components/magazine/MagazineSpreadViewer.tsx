@@ -193,6 +193,9 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchCurrentX = useRef<number | null>(null);
+  const touchStartY = useRef(0);
+  const touchCurrentY = useRef(0);
+  const [zoomed, setZoomed] = useState(false);
 
   const accentColor = magazine.accent_color || '#8A6B4F';
   const bgColor = magazine.bg_color || '#FDFCFA';
@@ -286,6 +289,10 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
     setDirection(n > currentPage ? 'next' : 'prev');
     setCurrentPage(n);
 
+    // 세로로 긴 지면을 내려 읽다 넘기면 새 쪽 윗부분이 상단 바(약 49px) 뒤로 숨는다 — 맨 위부터 보이게.
+    const top = pageBodyRef.current?.getBoundingClientRect().top ?? Infinity;
+    if (top < SITE_NAV_H + 49) window.scrollTo({ top: 0, behavior: 'instant' });
+
     // URL ?page 동기화 (replaceState로 re-render 방지)
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -313,25 +320,45 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
     return () => window.removeEventListener('keydown', handler);
   }, [goNext, goPrev, router, tocOpen, magazine.id]);
 
+  /* ─── 두 손가락 확대 상태 ─── 1.1 = 줄이다 조금 남은 배율은 원래 크기로 본다. */
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => setZoomed(vv.scale > 1.1);
+    update();
+    vv.addEventListener('resize', update);
+    return () => vv.removeEventListener('resize', update);
+  }, []);
+
   /* ─── 터치 스와이프 ─── */
+  function cancelSwipe() {
+    touchStartX.current = null;
+    touchCurrentX.current = null;
+  }
   function onTouchStart(e: React.TouchEvent) {
-    touchStartX.current = e.touches[0].clientX;
-    touchCurrentX.current = e.touches[0].clientX;
+    // 두 손가락 = 확대, 확대한 상태의 한 손가락 = 화면 옮겨 보기 — 둘 다 쪽 넘기기가 아니다.
+    if (e.touches.length > 1 || zoomed) { cancelSwipe(); return; }
+    touchStartX.current = touchCurrentX.current = e.touches[0].clientX;
+    touchStartY.current = touchCurrentY.current = e.touches[0].clientY;
   }
   function onTouchMove(e: React.TouchEvent) {
+    if (e.touches.length > 1) { cancelSwipe(); return; }
+    if (touchStartX.current === null) return;
     touchCurrentX.current = e.touches[0].clientX;
+    touchCurrentY.current = e.touches[0].clientY;
   }
   function onTouchEnd() {
     if (touchStartX.current === null || touchCurrentX.current === null) return;
     const dx = touchCurrentX.current - touchStartX.current;
+    const dy = touchCurrentY.current - touchStartY.current;
     const width = pageBodyRef.current?.offsetWidth ?? 0;
     const ratio = width > 0 ? Math.abs(dx) / width : 0;
-    if (ratio > SWIPE_THRESHOLD) {
+    // 위아래로 더 많이 움직였으면 읽으려고 굴린 것이다.
+    if (ratio > SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
       if (dx < 0) goNext();
       else goPrev();
     }
-    touchStartX.current = null;
-    touchCurrentX.current = null;
+    cancelSwipe();
   }
 
   /* ─── 공유 ─── */
@@ -797,6 +824,7 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
             onTouchStart={onTouchStart}
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
+            onTouchCancel={cancelSwipe}
             className="mv-page-body"
             style={{
               width: PAGE_W * pageScale,
@@ -808,7 +836,8 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
                 : direction === 'next'
                   ? 'mvSlideInRight 0.32s ease'
                   : 'mvSlideInLeft 0.32s ease',
-              touchAction: 'pan-y',
+              // 평소엔 가로 끌기가 쪽 넘기기(브라우저 뒤로 가기와 겹치지 않게), 확대하면 화면 옮겨 보기.
+              touchAction: zoomed ? 'manipulation' : 'pan-y pinch-zoom',
             }}
           >
             <div
@@ -895,7 +924,8 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
         <style>{`
           .mv-back { opacity: 0.92; transition: opacity 200ms ease; }
           .mv-back:hover, .mv-back:focus-visible { opacity: 1; }
-          @media (max-width: 767px) {
+          /* 세로 흐름은 좁은 화면과 낮은 화면(가로로 돌린 휴대폰) 둘 다 — 낮은 화면에서 높이에 맞춰 줄이면 본문이 4px 대가 된다. */
+          @media (max-width: 767px), (max-height: 500px) {
             /* 좁은 화면: 돌아가기 + 쪽 번호 + 도구가 한 줄에 들어가게 — 제목은 화면에서만 감추고(h1 은 남긴다),
                닫기(X)는 돌아가기와 같은 곳으로 가므로 뺀다. */
             .mv-top { padding: 10px 12px !important; gap: 8px !important; }
@@ -920,6 +950,10 @@ export default function MagazineSpreadViewer({ magazine, articles, extraPages, i
           }
           @media (min-width: 768px) {
             .mv-touch-zone { display: none; }
+          }
+          /* 가로로 돌린 휴대폰: 지면 원래 폭으로 가운데 — 화면 폭까지 늘리면 줄이 너무 길다. */
+          @media (min-width: 768px) and (max-height: 500px) {
+            .mv-page-wrap { width: ${PAGE_W}px !important; margin: 0 auto; }
           }
         `}</style>
       </div>
