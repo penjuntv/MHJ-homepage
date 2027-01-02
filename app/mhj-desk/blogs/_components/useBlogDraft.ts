@@ -6,12 +6,13 @@ import { draftPrefix, findDrafts, type StoredDraft } from '@/lib/blog-editor';
 /**
  * 글 임시저장 — 이 기기(localStorage)에 남아 탭을 닫아도 살아 있다.
  *
+ * 매거진 기사(magazines/[id]/page.tsx)도 같이 쓴다 — 그때 postId 는 'mag-<호>-<기사>' 다.
  * · 바뀐 내용이 있을 때만 5초마다, 그리고 화면을 벗어날 때 저장한다.
  * · 남은 임시저장을 복원할지 고르기 전에는 아무것도 쓰거나 지우지 않는다.
  * · 화면마다 칸이 따로고, 열려 있는 동안 Web Lock 을 쥔다 — 다른 탭에서 쓰는 중인 글을 "남은 글" 로 보지 않게.
  */
 export function useBlogDraft<T extends object>({ postId, base, state }: {
-  postId: number | 'new';
+  postId: number | string;
   /** 글을 열었을 때의 updated_at — 그 뒤 다른 곳에서 고쳤는지 가린다 */
   base: string | null;
   state: T;

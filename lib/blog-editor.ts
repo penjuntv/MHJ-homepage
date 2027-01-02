@@ -51,14 +51,14 @@ export function planSave(intent: SaveIntent, o: {
 export interface StoredDraft<T = unknown> { key: string; savedAt: number; base: string | null; state: T }
 
 /** 글마다, 열린 화면마다 칸이 따로다 — 두 탭에서 새 글을 쓰면 서로 덮어쓰지 않는다. */
-export const draftPrefix = (postId: number | 'new') => `mhj-draft:${postId}:`;
+export const draftPrefix = (postId: number | string) => `mhj-draft:${postId}:`;
 
 /**
  * 되살릴 수 있는 임시저장, 최신순.
  * `inUse` 는 지금 다른 탭이 쓰고 있는 칸이라 뺀다. 손상된 것과 연 글과 같은 것은 `junk` 로 돌려준다.
  */
 export function findDrafts<T>(
-  entries: [string, string][], postId: number | 'new', inUse: Set<string>, openedAs: string,
+  entries: [string, string][], postId: number | string, inUse: Set<string>, openedAs: string,
 ): { drafts: StoredDraft<T>[]; junk: string[] } {
   const drafts: StoredDraft<T>[] = [];
   const junk: string[] = [];
