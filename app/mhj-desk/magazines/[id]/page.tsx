@@ -1,17 +1,16 @@
 'use client';
 
 import React, {
-  useEffect, useState, useRef, useCallback, lazy, Suspense,
+  useEffect, useState, useRef, useCallback, useMemo,
 } from 'react';
 import SafeImage from '@/components/SafeImage';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase-browser';
-import type { Magazine, Article, ArticlePage, DirectoryItem } from '@/lib/types';
+import type { Magazine, Article, ArticlePage } from '@/lib/types';
 import {
-  ChevronLeft, Plus, Trash2, X, Upload, Loader2, Check,
-  ChevronUp, ChevronDown, ExternalLink, BookOpen, AlertCircle,
-  FileText, Image as ImageIcon, ZoomIn, ZoomOut, AlertTriangle,
+  Plus, X, Upload, Loader2, Check,
+  BookOpen,   Image as ImageIcon, ZoomIn, ZoomOut, AlertTriangle,
 } from 'lucide-react';
 import { ACCENT_PRESETS, COVER_FILTERS, DEFAULT_CONTRIBUTORS, SEASONAL_ACCENTS } from '@/lib/magazine-themes';
 import ImageCropModal from '@/components/admin/ImageCropModal';
@@ -23,87 +22,16 @@ import { MAG_PAGE_W, MAG_PAGE_H } from '@/components/magazine/canvas-constants';
 import ArticlePageRenderer from '@/components/magazine/ArticlePageRenderer';
 import DownloadBtn from '@/components/DownloadBtn';
 import type { ArticlePreviewData, StyleOverrides } from '@/components/magazine/templates/shared';
-import { TEMPLATE_PHOTO_COUNT } from '@/components/magazine/templates/shared';
-import StyleOverridePanel from '@/components/admin/StyleOverridePanel';
 import { replaceArticlePages } from '@/lib/magazine-pages';
 import { measureMagazineClip, stripTrailingEmptyBlocks } from '@/lib/magazine-clip.mjs';
 import PngSection from './png-section';
-
-const TipTapEditor = lazy(() => import('@/components/TipTapEditor'));
+import { useBlogDraft } from '../../blogs/_components/useBlogDraft';
+import { ArticleList, EditPane, clipText, templateLabel, type ArticleInput, type ArticleStatus, type ArticleType, type Clip, type EditTab } from './article-editor';
+import s from '../../blogs/_components/editor.module.css';
+import m from './mag.module.css';
 
 /* ─── 타입 ─── */
-type ArticleType = 'cover' | 'contents' | 'article';
-type ArticleStatus = 'draft' | 'complete' | 'published';
 type TabKey = 'cover' | 'articles' | 'spread' | 'images';
-
-type ArticleInput = {
-  magazine_id: string;
-  title: string;
-  author: string;
-  date: string;
-  image_url: string;
-  content: string;
-  pdf_url: string;
-  article_type: ArticleType;
-  sort_order: number;
-  template: string;
-  article_status: ArticleStatus;
-  article_images: string[];
-  image_positions: string[];
-  style_overrides: StyleOverrides;
-  // 2D: 템플릿 전용 입력 필드
-  kicker: string;
-  subtitle: string;
-  sidebar_title: string;
-  sidebar_body: string;
-  directory_items: DirectoryItem[];
-  quote_text: string;
-  quote_attribution: string;
-};
-
-/* ─── 템플릿 카테고리 (Phase 1 v2) ───
-   Phase 2-5에서 각 템플릿의 실제 렌더러 구현 예정.
-   현재 렌더링은 classic fallback (sidebar/free 제외 — 이미 구현됨). */
-type TemplateMeta = { key: string; label: string; desc: string; photos: number };
-const TEMPLATE_CATEGORIES: { key: string; label: string; templates: TemplateMeta[] }[] = [
-  {
-    key: 'corner', label: '고정 코너',
-    templates: [
-      { key: 'mums-note', label: "Mum's Note", desc: '여는 에세이', photos: 1 },
-      { key: 'little-notes', label: 'Little Notes', desc: '닫는 인용', photos: 1 },
-    ],
-  },
-  {
-    key: 'main', label: '메인 기사',
-    templates: [
-      { key: 'middle', label: 'Middle', desc: '상단 풀블리드', photos: 1 },
-      { key: 'feature-half', label: 'Feature Half', desc: '하단 풀블리드', photos: 1 },
-      { key: 'left', label: 'Left', desc: '좌측 이미지 3장', photos: 3 },
-      { key: 'right', label: 'Right', desc: '우측 이미지 3장', photos: 3 },
-    ],
-  },
-  {
-    key: 'special', label: '그달의 사진',
-    templates: [
-      { key: 'special', label: 'Special', desc: '9장 그리드', photos: 9 },
-    ],
-  },
-  {
-    key: 'research', label: '리서치',
-    templates: [
-      { key: 'sidebar', label: 'Sidebar', desc: '본문 + 인포블록', photos: 0 },
-    ],
-  },
-  {
-    key: 'free', label: '자유 편집',
-    templates: [
-      { key: 'free', label: 'Free', desc: '사진 없는 에세이', photos: 0 },
-    ],
-  },
-];
-
-/* 평탄화 (label lookup 호환) */
-const TEMPLATE_META: TemplateMeta[] = TEMPLATE_CATEGORIES.flatMap(c => c.templates);
 
 const EDITOR_OPTIONS = ['PeNnY', 'Yussi', 'Min', 'Hyun', 'Jin'];
 
@@ -122,24 +50,6 @@ function articleSlugFor(title: string, issueArticles: Article[], selfId: number 
   return slug;
 }
 
-/* Legacy 값 — 드롭다운에서 숨기되 기존 기사가 이 값을 가지면 안내 표시 */
-const LEGACY_TEMPLATES = [
-  'text-only', 'essay', 'classic', 'split', 'photo-hero', 'photo-essay',
-  'story-2', 'cover', 'title-card', 'directory', 'pull-quote',
-];
-
-const STATUS_CONFIG: Record<ArticleStatus, { label: string; bg: string; color: string }> = {
-  draft: { label: '초안', bg: '#F1F5F9', color: '#64748B' },
-  complete: { label: '완료', bg: '#FEF9C3', color: '#A16207' },
-  published: { label: '발행됨', bg: '#DCFCE7', color: '#16A34A' },
-};
-
-const TYPE_CONFIG: Record<ArticleType, { label: string; bg: string; color: string }> = {
-  cover: { label: 'COVER', bg: '#F59E0B', color: 'white' },
-  contents: { label: 'CONTENTS', bg: '#4F46E5', color: 'white' },
-  article: { label: 'ARTICLE', bg: '#94A3B8', color: 'white' },
-};
-
 const TODAY = new Date()
   .toLocaleDateString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit' })
   .replace(/\. /g, '.').replace(/\.$/, '');
@@ -148,7 +58,7 @@ const EMPTY_FORM = (magazineId: string, nextOrder: number): ArticleInput => ({
   magazine_id: magazineId, title: '', author: '', date: TODAY,
   image_url: '', content: '', pdf_url: '',
   article_type: 'article', sort_order: nextOrder,
-  template: 'classic', article_status: 'draft', article_images: [], image_positions: [],
+  template: 'middle', article_status: 'draft', article_images: [], image_positions: [],
   style_overrides: {},
   kicker: '', subtitle: '',
   sidebar_title: '', sidebar_body: '',
@@ -168,6 +78,61 @@ const labelStyle: React.CSSProperties = {
   letterSpacing: '3px', color: '#94A3B8', textTransform: 'uppercase',
   marginBottom: '5px',
 };
+
+/** 임시저장한 뒤 다른 곳에서 고쳤는지 가리는 값 — articles 에는 updated_at 이 없다. */
+function stamp(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** 임시저장의 기준 — 화면의 글과 DB 에서 다시 읽은 글이 같은 값이 되게, 저장할 때 다듬는 것(끝의 빈 문단·대표 사진·쪽 id)을 맞춘다. */
+function draftBase(formJson: string, pagesJson: string): string {
+  const f = formJson ? JSON.parse(formJson) as ArticleInput : null;
+  const pages = JSON.parse(pagesJson) as ArticlePage[];
+  return stamp(JSON.stringify([
+    f && { ...f, content: stripTrailingEmptyBlocks(f.content), image_url: (f.article_images ?? []).filter(Boolean)[0] ?? f.image_url ?? '' },
+    pages.map(p => [p.template, stripTrailingEmptyBlocks(p.content), p.images ?? [], p.image_positions ?? [], p.captions ?? []]),
+  ]));
+}
+const TABS: [TabKey, string][] = [['articles', '기사'], ['cover', '표지·설정'], ['spread', '전체 보기'], ['images', '지면 그림']];
+
+type ArticleDraft = { form: ArticleInput; pages: ArticlePage[] };
+type DraftHandle = Pick<ReturnType<typeof useBlogDraft<ArticleDraft>>, 'saved' | 'save' | 'finish'>;
+
+/** 기사 하나의 임시저장. 기사를 바꾸거나 저장을 마치면 key 가 바뀌어 새로 시작한다. */
+function DraftKeeper({ id, base, state, handle, onPending, onRestore }: {
+  id: string; base: string; state: ArticleDraft;
+  handle: React.RefObject<DraftHandle | null>;
+  onPending: (waiting: boolean) => void;
+  onRestore: (d: ArticleDraft) => void;
+}) {
+  const [openedBase] = useState(base); // 저장 도중 기준이 바뀌면 임시저장이 다시 시작된다 — 열 때 값으로 고정
+  const draft = useBlogDraft({ postId: id, base: openedBase, state });
+  const { pending, saved } = draft;
+  useEffect(() => { handle.current = draft; });
+  useEffect(() => { onPending(!!pending); return () => onPending(false); }, [pending, onPending]);
+  return (
+    <>
+      <span className={`${m.saved} ${saved?.ok === false ? m.warn : ''}`} role="status">
+        {saved ? (saved.ok ? `${saved.at} 임시저장됨` : '임시저장을 못 하고 있습니다') : ''}
+      </span>
+      {pending && (
+        <div role="alert" className={s.restore}>
+          <p>
+            <strong>
+              {new Date(pending.savedAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}에 임시저장된 내용이 있습니다.
+            </strong>
+            {pending.state.form?.title && <> “{pending.state.form.title}”</>}
+            {pending.base !== openedBase && <> 임시저장한 뒤에 기사가 다른 곳에서 수정됐습니다. 복원하면 옛 내용으로 돌아갑니다.</>}
+          </p>
+          <button type="button" className={s.button} onClick={draft.discard}>버리기</button>
+          <button type="button" className={`${s.button} ${s.main}`} onClick={() => { onRestore(pending.state); draft.accept(); }}>복원</button>
+        </div>
+      )}
+    </>
+  );
+}
 
 /* ─── 템플릿 렌더 헬퍼 ───
    Admin 미리보기와 라이브 렌더가 동일 경로를 쓰도록 ArticlePageRenderer로 위임.
@@ -218,7 +183,7 @@ export default function MagazineDetailPage() {
   const [toastFailed, setToastFailed] = useState(false);
 
   /* ─── 탭 ─── */
-  const [tab, setTab] = useState<TabKey>('cover');
+  const [tab, setTab] = useState<TabKey>('articles');
 
   /* ─── 이슈 정보 ─── */
   const [magForm, setMagForm] = useState({
@@ -238,7 +203,17 @@ export default function MagazineDetailPage() {
   const [selectedArtId, setSelectedArtId] = useState<number | null>(null);
   const [inlineForm, setInlineForm] = useState<ArticleInput | null>(null);
   const [inlineIsNew, setInlineIsNew] = useState(false);
-  const [savingArticle, setSavingArticle] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [etab, setEtab] = useState<EditTab>('write');
+  /** 좁은 화면에서 보이는 칸 */
+  const [narrow, setNarrow] = useState<'list' | 'edit' | 'sheet'>('list');
+  /** 올리면 편집기를 새로 띄운다 — TipTap 은 처음 받은 content 만 읽는다 */
+  const [editorKey, setEditorKey] = useState(0);
+  /** 저장을 마칠 때마다 올린다 — 임시저장이 저장된 모습을 새 기준으로 삼는다 */
+  const [draftRound, setDraftRound] = useState(0);
+  const [draftPending, setDraftPending] = useState(false);
+  const draftHandle = useRef<DraftHandle | null>(null);
+  const [pageCounts, setPageCounts] = useState<Record<number, number>>({});
   const [formError, setFormError] = useState('');
   const [uploadingContent, setUploadingContent] = useState(false);
   const [uploadingSlotIdx, setUploadingSlotIdx] = useState<number | null>(null);
@@ -247,7 +222,6 @@ export default function MagazineDetailPage() {
 
   /* ─── 추가 페이지 (article_pages) ─── */
   const [articlePages, setArticlePages] = useState<ArticlePage[]>([]);
-  const [savingPages, setSavingPages] = useState(false);
   /* 불러오기가 끝나기 전이나 실패한 상태에서 저장하면 "0장"으로 덮어써 전부 지워진다 — ready 일 때만 저장한다. */
   const [pagesState, setPagesState] = useState<'loading' | 'ready' | 'error'>('ready');
   /* 마지막으로 저장된 모습 — 지금과 다르면 저장 안 한 내용이 있는 것 */
@@ -289,25 +263,26 @@ export default function MagazineDetailPage() {
      TipTap 이 본문 끝에 남기는 빈 <p></p> 가 빈 줄 하나(≈28px)를 차지해 "넘침"으로
      잡히지만 사라지는 글자는 없다. 2026-08 라이브 실측에서 5건 중 3건이 이 오탐이었고,
      그래서 빨간 경고가 늑대소년이 됐다. 지금은 텍스트 line box 를 직접 잰다. */
-  const [overflowPx, setOverflowPx] = useState(0);
-  const [overflowSample, setOverflowSample] = useState('');
+  /* 쪽마다 마지막으로 잰 값을 기억한다('main' = 1쪽) — 저장 단추 하나가 모든 쪽을 저장하므로 지금 보는 쪽만 막아서는 부족하다. */
+  const [clips, setClips] = useState<Record<string, Clip>>({});
   /* 미리보기에 영향 주는 입력이 바뀔 때마다 재측정 (rAF로 레이아웃 flush 후).
      ⚠ 훅 순서 유지 위해 early-return 위에 위치 (rules-of-hooks). */
   useEffect(() => {
-    if (tab !== 'articles' || !inlineForm) { setOverflowPx(0); setOverflowSample(''); return; }
+    if (tab !== 'articles' || !inlineForm) return;
+    const page = String(focusedPageIdx ?? 'main');
     let raf = 0;
+    let cancelled = false;
     const measure = () => {
-      if (!previewDivRef.current) { setOverflowPx(0); setOverflowSample(''); return; }
+      if (cancelled || !previewDivRef.current) return;
       // 어드민 한 화면에 썸네일 등 .mag-page-root 가 여럿 있으므로 미리보기로 스코프를 좁힌다.
       const r = measureMagazineClip({ rootSelector: '.mag-overflow-probe .mag-page-root' });
-      setOverflowPx(r?.clip ?? 0);
-      setOverflowSample(r?.sample ?? '');
+      const next = { px: r?.clip ?? 0, sample: r?.sample ?? '' };
+      setClips(c => (c[page] && !c[page].stale && c[page].px === next.px && c[page].sample === next.sample ? c : { ...c, [page]: next }));
     };
     // inlineForm 은 타이핑 한 글자마다 바뀐다. 측정은 getClientRects 로 레이아웃을
     // 강제하므로 타이핑이 멎은 뒤 한 번만 재도록 짧게 debounce 한다.
     const timer = setTimeout(() => { raf = requestAnimationFrame(measure); }, 120);
     // 웹폰트(Playfair/Noto)가 늦게 로드되면 텍스트 높이가 바뀌므로 로드 후 1회 재측정.
-    let cancelled = false;
     if (typeof document !== 'undefined' && 'fonts' in document) {
       document.fonts.ready.then(() => { if (!cancelled) requestAnimationFrame(measure); });
     }
@@ -339,6 +314,12 @@ export default function MagazineDetailPage() {
     ]);
     setMagazine(mag);
     setArticles(arts ?? []);
+    if (arts?.length) {
+      const { data: rows } = await supabase.from('article_pages').select('article_id').in('article_id', arts.map(a => a.id));
+      const counts: Record<number, number> = {};
+      for (const row of rows ?? []) counts[row.article_id] = (counts[row.article_id] ?? 0) + 1;
+      setPageCounts(counts);
+    }
     if (mag) setMagForm({
       title: mag.title, editor: mag.editor, year: mag.year,
       month_name: mag.month_name, pdf_url: mag.pdf_url ?? '',
@@ -374,6 +355,7 @@ export default function MagazineDetailPage() {
     if (error) { setPagesState('error'); return; }
     const pages = (data ?? []) as ArticlePage[];
     savedPages.current = JSON.stringify(pages);
+    setPageCounts(c => ({ ...c, [artId]: pages.length }));
     setArticlePages(pages);
     setPagesState('ready');
   }, []);
@@ -395,12 +377,18 @@ export default function MagazineDetailPage() {
   const uploading = uploadingContent || uploadingSlotIdx !== null || uploadingPageSlot !== null;
   const unsaved = [articleDirty && '기사', pagesDirty && '추가 페이지', uploading && '올리는 중인 사진·파일'].filter(Boolean).join(', ');
 
+  /** 떠나기 전에 묻는 말 — 임시저장이 되고 있으면 사라지지 않는다. */
+  const leaveText = (verb: string) => `아직 저장하지 않은 내용이 있습니다: ${unsaved}\n` +
+    (draftHandle.current?.saved?.ok === false ? `임시저장이 되지 않아 사라집니다. 그래도 ${verb}까요?` : `이 기기에 임시저장해 두고 ${verb}까요?`);
+
   /** 고치던 기사를 떠나도 되는지 — 저장·올리는 중에는 막고, 저장 안 한 내용이 있으면 묻는다.
       올리기가 끝나면 그때 열려 있는 폼에 주소를 넣으므로, 중간에 옮기면 사진이 다른 기사에 들어간다. */
   function canLeaveArticle(): boolean {
-    if (savingArticle || savingPages) { showError('저장하는 중입니다. 끝난 뒤에 옮겨 주세요.'); return false; }
+    if (saving) { showError('저장하는 중입니다. 끝난 뒤에 옮겨 주세요.'); return false; }
     if (uploading) { showError('사진이나 파일을 올리는 중입니다. 끝난 뒤에 옮겨 주세요.'); return false; }
-    return !unsaved || window.confirm(`아직 저장하지 않은 내용이 있습니다: ${unsaved}\n버리고 옮길까요?`);
+    if (!unsaved) return true;
+    draftHandle.current?.save();
+    return window.confirm(leaveText('옮길'));
   }
 
   /* 메뉴 이동과 탭 닫기 */
@@ -411,7 +399,8 @@ export default function MagazineDetailPage() {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as HTMLElement).closest?.('a[href]');
       if (!a || a.getAttribute('target') === '_blank' || a.hasAttribute('download') || a.closest('.ProseMirror, .mag-page-root')) return;
-      if (window.confirm(`아직 저장하지 않은 내용이 있습니다: ${unsaved}\n버리고 나갈까요?`)) return;
+      draftHandle.current?.save();
+      if (window.confirm(leaveText('나갈'))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -421,6 +410,7 @@ export default function MagazineDetailPage() {
       window.removeEventListener('beforeunload', onUnload);
       window.removeEventListener('click', onClick, true);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unsaved]);
 
   /* ─── 토스트 ─── */
@@ -433,12 +423,13 @@ export default function MagazineDetailPage() {
   const showError = (msg: string) => showToast(msg, 8000, true);
 
   /** 공개 지면에 반영을 요청하고 결과를 알린다. */
-  async function revalidateAndToast(done: string) {
-    const ok = await fetch('/api/revalidate', {
+  const requestRevalidate = () => fetch('/api/revalidate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ paths: ['/magazine', `/magazine/${id}`, '/'], derived: true }),
     }).then(res => res.ok, () => false);
+  async function revalidateAndToast(done: string) {
+    const ok = await requestRevalidate();
     if (ok) showToast(done);
     else showError(`${done} 다만 사이트에 바로 반영되지 않았습니다. 잠시 뒤 다시 저장해 주세요.`);
   }
@@ -541,42 +532,77 @@ export default function MagazineDetailPage() {
         return { ...p, article_images: imgs };
       });
     }
+    if (error) showError('사진을 올리지 못했습니다: ' + error.message);
     setUploadingSlotIdx(null);
   }
 
-  /* ─── 지면 넘침 게이트 ───
-     경고를 띄워만 두면 지나쳐서 발행된다(2026-08 사고 — saveArticle 은 overflowPx 를
-     참조조차 하지 않았다). 측정은 미리보기 실측이라 이 시점엔 잘림이 확정돼 있다.
-     @returns true = 저장 진행 */
-  function confirmOverflow(pageLabel: string): boolean {
-    return window.confirm(
-      `${pageLabel}의 본문이 약 ${overflowPx}px 잘립니다.\n` +
-      (overflowSample ? `\n끊기는 부분: "${overflowSample}…"\n` : '') +
-      `\n이대로 저장하면 라이브에서도 잘려 보입니다.\n` +
-      `본문을 줄이거나 "추가 페이지"로 나누는 것을 권합니다.\n\n그래도 저장할까요?`,
-    );
+  /* ─── 저장 ─── 단추 하나가 기사와 추가 페이지를 함께 저장한다.
+     추가 페이지를 먼저 저장한다 — 발행하는 기사가 빠진 쪽 없이 공개되게. */
+  async function saveAll() {
+    if (!inlineForm || !magazine || saving || draftPending || pagesState !== 'ready') return;
+    setFormError('');
+    if (!inlineForm.title.trim()) {
+      setFormError('제목을 적어 주세요.');
+      setFocusedPageIdx(null); setNarrow('edit');
+      setTimeout(() => document.getElementById('mag-title')?.focus(), 50);
+      return;
+    }
+    if (uploading) { showError('사진이나 파일을 올리는 중입니다. 끝난 뒤에 저장해 주세요.'); return; }
+
+    const current = inlineIsNew ? undefined : articles.find(a => a.id === selectedArtId);
+    const publishing = inlineForm.article_status === 'published';
+    /* 지면 넘침 게이트 — 경고를 띄워만 두면 지나쳐서 발행된다(2026-08 사고). 초안은 막지 않는다.
+       ⚠ 한 번도 열어 보지 않은 쪽은 재지 못한다 — 발행 전 scripts/magazine-overflow-audit.mjs 로 전수 확인할 것. */
+    const cut = Object.entries(clips).filter(([, c]) => c.px > 0 || c.stale);
+    if (publishing && cut.length > 0 && !window.confirm(
+      `글이 지면에 다 들어가는지 확인해 주세요.\n\n${cut.map(([k, c]) => `${k === 'main' ? 1 : Number(k) + 2}쪽: ${c.stale ? '글자 모양을 바꾼 뒤 아직 열어 보지 않았습니다' : `약 ${c.px}px${c.sample ? ` (“${c.sample}…” 문단)` : ''} 잘립니다`}`).join('\n')}\n\n` +
+      '넘친 글은 사이트에서도 잘려 보입니다. 그래도 저장할까요?')) return;
+    if (magazine.published !== false && publishing !== (current?.article_status === 'published') && (publishing || current) &&
+      !window.confirm(publishing ? '이 기사를 발행할까요? 바로 사이트에 공개됩니다.' : '이 기사를 사이트에서 내릴까요? 독자에게 더 보이지 않습니다.')) return;
+
+    setSaving(true);
+    try {
+      if (selectedArtId && !inlineIsNew && pagesDirty) {
+        const snapshot = JSON.stringify(articlePages);
+        const failed = await replaceArticlePages(supabase, selectedArtId, articlePages.map(p => ({
+          template: p.template,
+          // 기사 본문과 동일하게 트레일링 빈 문단 정규화 (lib/magazine-clip.mjs)
+          content: stripTrailingEmptyBlocks(p.content),
+          images: p.images,
+          image_positions: p.image_positions ?? [],
+          caption: p.caption ?? null,
+          captions: p.captions ?? [],
+          // 내용이 바뀌었으니 옛 지면 캡처는 버린다 — '지면 그림' 탭에서 다시 만든다
+          png_url: null,
+          png_generated_at: null,
+        })));
+        if (failed) { setFormError(failed); return; }
+        savedPages.current = snapshot;
+        setPageCounts(c => ({ ...c, [selectedArtId]: articlePages.length }));
+      }
+      const problem = await saveArticle(inlineForm, current);
+      if (problem) {
+        setFormError(problem);
+        // 추가 페이지는 이미 저장됐을 수 있다 — 그것만이라도 사이트와 맞춘다
+        if (pagesDirty) void requestRevalidate();
+        return;
+      }
+      savedForm.current = formKey(inlineForm);
+      draftHandle.current?.finish();
+      setDraftRound(n => n + 1);
+      await revalidateAndToast(inlineIsNew ? '기사를 추가했습니다.' : '저장했습니다.');
+    } finally {
+      setSaving(false);
+    }
   }
 
-  /* ─── 기사 저장 ─── */
-  async function saveArticle() {
-    if (!inlineForm) return;
-    if (!inlineForm.title) { setFormError('제목은 필수입니다.'); return; }
-
-    /* 미리보기가 P1(기사 본문)일 때만 게이트한다 — 추가 페이지를 보고 있으면
-       overflowPx 는 그 페이지 값이라 지금 저장하는 본문과 무관하다. */
-    if (focusedPageIdx === null && overflowPx > 0 && !confirmOverflow('이 지면')) return;
-
-    setSavingArticle(true);
-    setFormError('');
+  /** 기사 한 행을 저장한다. @returns 실패 사유, 성공이면 null */
+  async function saveArticle(form: ArticleInput, current: Article | undefined): Promise<string | null> {
     // 기사 사진 첫 번째를 대표 image_url로 자동 설정
-    const firstImg = (inlineForm.article_images ?? []).filter(Boolean)[0] ?? inlineForm.image_url ?? '';
+    const firstImg = (form.article_images ?? []).filter(Boolean)[0] ?? form.image_url ?? '';
     /* TipTap 이 본문 끝에 남기는 빈 <p></p> 를 잘라낸다 — 고정 캔버스에서 이 빈 줄은
        의미 없이 자리만 차지해 헛경고를 띄우고 진짜 본문을 지면 밖으로 민다. */
-    const formToSave = {
-      ...inlineForm,
-      image_url: firstImg,
-      content: stripTrailingEmptyBlocks(inlineForm.content),
-    };
+    const formToSave = { ...form, image_url: firstImg, content: stripTrailingEmptyBlocks(form.content) };
 
     if (!inlineIsNew && selectedArtId) {
       /* sort_order 는 저장하지 않는다 — 순서는 ↑↓ 버튼(moveArticle)만 바꾼다.
@@ -585,54 +611,22 @@ export default function MagazineDetailPage() {
       const { sort_order: _ignoredOrder, ...formPayload } = formToSave;
       void _ignoredOrder;
       /* 발행 기사에 slug 가 없으면 이때 한 번 만든다 — 기존 slug 는 URL 이 바뀌지 않게 절대 덮지 않는다. */
-      const current = articles.find(a => a.id === selectedArtId);
       const newSlug = !current?.slug && formPayload.article_status === 'published'
         ? articleSlugFor(formPayload.title, articles, selectedArtId) : null;
       const updatePayload = newSlug ? { ...formPayload, slug: newSlug } : formPayload;
       const { data, error } = await supabase.from('articles').update(updatePayload).eq('id', selectedArtId).select('id');
-      if (error || !data?.length) { setFormError(error?.message ?? NOT_SAVED); setSavingArticle(false); return; }
+      if (error || !data?.length) return error?.message ?? NOT_SAVED;
       setArticles(prev => prev.map(a => a.id === selectedArtId ? ({ ...a, ...updatePayload } as Article) : a));
-    } else {
-      /* 새 기사는 저장 시점의 최댓값 + 1 — 폼을 연 사이 순서가 바뀌어도 겹치지 않게 */
-      const insertOrder = articles.length > 0 ? Math.max(...articles.map(a => a.sort_order ?? 0)) + 1 : 1;
-      const insertSlug = formToSave.article_status === 'published' ? articleSlugFor(formToSave.title, articles, null) : null;
-      const { data, error } = await supabase.from('articles')
-        .insert({ ...formToSave, sort_order: insertOrder, ...(insertSlug ? { slug: insertSlug } : {}) }).select().single();
-      if (error) { setFormError(error.message); setSavingArticle(false); return; }
-      if (data) { setArticles(prev => [...prev, data]); setSelectedArtId(data.id); setInlineIsNew(false); }
+      return null;
     }
-    savedForm.current = formKey(inlineForm);
-    await revalidateAndToast(inlineIsNew ? '기사가 추가되었습니다.' : '기사가 저장되었습니다.');
-    setSavingArticle(false);
-  }
-
-  /* ─── 추가 페이지 저장 ─── */
-  async function saveArticlePages() {
-    if (!selectedArtId || pagesState !== 'ready') return;
-
-    /* 기사 본문과 동일한 넘침 게이트 — 추가 페이지도 같은 고정 캔버스에 얹힌다.
-       ⚠ 실측 가능한 건 현재 미리보기 중인 페이지뿐이다. 다른 추가 페이지의 넘침은
-       여기서 못 잡으므로, 발행 전 scripts/magazine-overflow-audit.mjs 로 전수 확인할 것. */
-    if (focusedPageIdx !== null && overflowPx > 0 && !confirmOverflow(`P${focusedPageIdx + 2}`)) return;
-
-    setSavingPages(true);
-    const snapshot = JSON.stringify(articlePages);
-    const failed = await replaceArticlePages(supabase, selectedArtId, articlePages.map(p => ({
-      template: p.template,
-      // 기사 본문과 동일하게 트레일링 빈 문단 정규화 (lib/magazine-clip.mjs)
-      content: stripTrailingEmptyBlocks(p.content),
-      images: p.images,
-      image_positions: p.image_positions ?? [],
-      caption: p.caption ?? null,
-      captions: p.captions ?? [],
-      // 내용이 바뀌었으니 옛 지면 캡처는 버린다 — '이미지' 탭에서 다시 만든다
-      png_url: null,
-      png_generated_at: null,
-    })));
-    if (failed) { showError(failed); setSavingPages(false); return; }
-    savedPages.current = snapshot;
-    await revalidateAndToast('추가 페이지가 저장되었습니다.');
-    setSavingPages(false);
+    /* 새 기사는 저장 시점의 최댓값 + 1 — 폼을 연 사이 순서가 바뀌어도 겹치지 않게 */
+    const insertOrder = articles.length > 0 ? Math.max(...articles.map(a => a.sort_order ?? 0)) + 1 : 1;
+    const insertSlug = formToSave.article_status === 'published' ? articleSlugFor(formToSave.title, articles, null) : null;
+    const { data, error } = await supabase.from('articles')
+      .insert({ ...formToSave, sort_order: insertOrder, ...(insertSlug ? { slug: insertSlug } : {}) }).select().single();
+    if (error || !data) return error?.message ?? NOT_SAVED;
+    setArticles(prev => [...prev, data]); setSelectedArtId(data.id); setInlineIsNew(false);
+    return null;
   }
 
   /* ─── 페이지 이미지 업로드 ─── */
@@ -650,6 +644,7 @@ export default function MagazineDetailPage() {
         return { ...p, images: imgs };
       }));
     }
+    if (error) showError('사진을 올리지 못했습니다: ' + error.message);
     setUploadingPageSlot(null);
   }
 
@@ -693,7 +688,7 @@ export default function MagazineDetailPage() {
       return;
     }
     setArticles(prev => prev.filter(a => a.id !== artId));
-    if (selectedArtId === artId) { setSelectedArtId(null); setInlineForm(null); }
+    if (selectedArtId === artId) { draftHandle.current?.finish(); setSelectedArtId(null); setInlineForm(null); setNarrow('list'); }
     await revalidateAndToast('기사가 삭제되었습니다.');
   }
 
@@ -741,8 +736,18 @@ export default function MagazineDetailPage() {
 
   /* ─── 기사 선택 ─── */
   function selectArticle(article: Article) {
-    if (inlineForm && !inlineIsNew && article.id === selectedArtId) return; // 이미 열려 있다 — 고치던 내용을 되돌리지 않는다
+    if (inlineForm && !inlineIsNew && article.id === selectedArtId) { setNarrow('edit'); return; } // 이미 열려 있다 — 고치던 내용을 되돌리지 않는다
     if (!canLeaveArticle()) return;
+    openArticle(article);
+    setNarrow('edit');
+  }
+
+  function openArticle(article: Article) {
+    // 추가 페이지는 effect 가 불러온다 — 그 전 한 번의 렌더에 앞 기사의 쪽이 섞이지 않게 여기서 비운다
+    setArticlePages([]);
+    setPagesState('loading');
+    setClips({});
+    setEtab('write');
     setSelectedArtId(article.id);
     setInlineIsNew(false);
     setFocusedPageIdx(null);
@@ -780,6 +785,10 @@ export default function MagazineDetailPage() {
     const form = EMPTY_FORM(id, nextOrder);
     savedForm.current = formKey(form);
     setInlineForm(form);
+    setArticlePages([]);
+    setClips({});
+    setEtab('write');
+    setNarrow('edit');
     setFormError('');
     setFocusedPageIdx(null);
   }
@@ -788,8 +797,28 @@ export default function MagazineDetailPage() {
   const hasPdf = !!(magazine?.pdf_url);
   const accentCol = magazine?.accent_color ?? '#1A1A1A';
 
-  /* ─── 로딩 ─── */
-  if (loading) return (
+  /* 처음 열면 쓰던 초안(없으면 첫 기사)을 바로 띄운다 */
+  const openedOnce = useRef(false);
+  useEffect(() => {
+    if (loading || openedOnce.current) return;
+    openedOnce.current = true;
+    const first = sortedArticles.find(a => (a.article_status ?? 'draft') === 'draft') ?? sortedArticles[0];
+    if (first) openArticle(first);
+  });
+
+  const draftState = useMemo(() => (inlineForm ? { form: inlineForm, pages: articlePages } : null), [inlineForm, articlePages]);
+  function restoreDraft(d: ArticleDraft) {
+    // 통째로 바꾸면 옛 초안이 그 뒤에 생긴 칸을 지운다 — 병합한다
+    if (d.form) setInlineForm(prev => (prev ? { ...prev, ...d.form, sort_order: prev.sort_order } : prev));
+    if (Array.isArray(d.pages) && !inlineIsNew) setArticlePages(d.pages);
+    setFocusedPageIdx(null);
+    setClips({});
+    setEditorKey(k => k + 1);
+    showToast('임시저장된 내용을 복원했습니다.');
+  }
+
+  /* ─── 로딩 ─── 표지 저장 뒤 다시 읽을 때는 화면을 비우지 않는다(고치던 기사의 임시저장이 끊긴다) */
+  if (loading && !magazine) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
       <Loader2 size={24} color="#CBD5E1" style={{ animation: 'spin 1s linear infinite' }} />
     </div>
@@ -802,63 +831,147 @@ export default function MagazineDetailPage() {
     </div>
   );
 
-  const photoCount = inlineForm ? (TEMPLATE_PHOTO_COUNT[inlineForm.template] ?? 0) : 0;
   const bgCol = magazine?.bg_color ?? '#F5F0EA';
 
   return (
-    <div style={{ paddingBottom: '80px' }}>
+    <div style={tab === 'articles' ? undefined : { paddingBottom: '80px' }}>
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
 
-      {/* ─── 전역 스타일 ─── */}
-      <style>{`
-        @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes slideRight { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
-        @media (max-width: 1023px) {
-          .article-edit-grid { grid-template-columns: 1fr !important; }
-          .article-preview-panel { position: static !important; max-height: none !important; }
-        }
-      `}</style>
-
-      {/* ─── 상단 바 ─── */}
-      <div style={{ padding: '20px clamp(24px,4vw,48px) 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <Link href="/mhj-desk/magazines" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#94A3B8', textDecoration: 'none' }}>
-            <ChevronLeft size={14} /> 매거진 목록
-          </Link>
-          <div>
-            <span style={{ fontSize: '9px', fontWeight: 900, letterSpacing: '4px', color: '#CBD5E1', textTransform: 'uppercase', display: 'block' }}>Magazine Issue</span>
-            <h1 className="font-display font-black" style={{ fontSize: 'clamp(20px, 3vw, 32px)', letterSpacing: '-1px', margin: 0, lineHeight: 1 }}>
-              {magazine.title}
-            </h1>
-          </div>
+      <div className={m.page} data-main={tab}>
+        <div className={m.head}>
+          <Link href="/mhj-desk/magazines">매거진 /</Link>
+          <h1 title={magazine.title}>{magazine.year}년 {MONTHS.indexOf(magazine.month_name?.slice(0, 3)) + 1 || magazine.month_name}월</h1>
+          <span className={m.state} data-off={magazine.published === false || undefined}>{magazine.published === false ? '비공개' : '공개 중'}</span>
+          <nav className={m.nav} aria-label="매거진 화면">
+            {TABS.map(([key, label]) => <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>{label}</button>)}
+          </nav>
+          <select className={m.navSelect} aria-label="매거진 화면" value={tab} onChange={e => setTab(e.target.value as TabKey)}>
+            {TABS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          {draftState && pagesState === 'ready' && (
+            <DraftKeeper
+              key={`${inlineIsNew ? 'new' : selectedArtId}:${draftRound}`}
+              id={`mag-${id}-${inlineIsNew ? 'new' : selectedArtId}`}
+              base={draftBase(savedForm.current, savedPages.current)}
+              state={draftState} handle={draftHandle} onPending={setDraftPending} onRestore={restoreDraft}
+            />
+          )}
         </div>
-        {/* 숨김 호의 공개 주소는 404 다 — 미리보기(draftMode)를 켜고 들어간다(lib/magazine-visibility.ts). */}
-        <a href={magazine.published === false ? `/api/preview?magazine=${encodeURIComponent(id)}` : `/magazine/${id}`} target="_blank" rel="noreferrer"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: '#1A1A1A', color: 'white', borderRadius: '999px', padding: '10px 20px', fontSize: '11px', fontWeight: 900, letterSpacing: '2px', textDecoration: 'none', textTransform: 'uppercase' }}>
-          <ExternalLink size={13} /> 뷰어로 보기
-        </a>
-      </div>
-
-      {/* ─── 탭 네비게이션 ─── */}
-      <div style={{ padding: '0 clamp(24px,4vw,48px)', borderBottom: '1px solid #F1F5F9', marginBottom: '32px' }}>
-        <div style={{ display: 'flex', gap: '4px' }}>
-          {([
-            { key: 'cover', label: '📋 표지 & 설정' },
-            { key: 'articles', label: '✍️ 기사 편집' },
-            { key: 'spread', label: '🔍 전체 미리보기' },
-            { key: 'images', label: '🖼 이미지' },
-          ] as { key: TabKey; label: string }[]).map(t => (
-            <button key={t.key} onClick={() => setTab(t.key)} style={{
-              padding: '12px 20px', fontSize: '12px', fontWeight: 900, letterSpacing: '1px',
-              border: 'none', cursor: 'pointer', borderRadius: '12px 12px 0 0',
-              background: tab === t.key ? 'white' : 'transparent',
-              color: tab === t.key ? '#1A1A1A' : '#94A3B8',
-              borderBottom: tab === t.key ? '2px solid #4F46E5' : '2px solid transparent',
-              transition: 'all 0.15s',
-            }}>
-              {t.label}
-            </button>
-          ))}
+        <div className={m.acts}>
+          {/* 숨김 호의 공개 주소는 404 다 — 미리보기(draftMode)를 켜고 들어간다(lib/magazine-visibility.ts). */}
+          <a className={s.button} href={magazine.published === false ? `/api/preview?magazine=${encodeURIComponent(id)}` : `/magazine/${id}`} target="_blank" rel="noreferrer">사이트에서 보기</a>
+          {tab === 'articles' && (
+            <button type="button" className={`${s.button} ${s.main}`} disabled={!inlineForm || saving || draftPending || pagesState !== 'ready'} onClick={saveAll}>{saving ? '저장 중…' : '저장'}</button>
+          )}
         </div>
+        {tab === 'articles' && (() => {
+          const extra = focusedPageIdx !== null ? articlePages[focusedPageIdx] : undefined;
+          const clip = clips[focusedPageIdx ?? 'main'];
+          return (
+            <>
+              {formError && <p role="alert" className={m.error}>{formError}</p>}
+              <div className={m.narrow} role="group" aria-label="보이는 칸">
+                {([['list', '기사'], ['edit', '편집'], ['sheet', '지면']] as const).map(([key, label]) => (
+                  <button key={key} type="button" aria-pressed={narrow === key} onClick={() => setNarrow(key)}>{label}</button>
+                ))}
+              </div>
+              <div className={m.cols} data-narrow={narrow}>
+                <ArticleList
+                  articles={sortedArticles} selectedId={selectedArtId} isNew={inlineIsNew} reordering={reordering}
+                  pageCounts={selectedArtId && pagesState === 'ready' ? { ...pageCounts, [selectedArtId]: articlePages.length } : pageCounts}
+                  onSelect={selectArticle} onNew={openNewArticle} onMove={moveArticle}
+                />
+                {!inlineForm ? (
+                  <section className={`${m.card} ${m.edit}`}><p className={m.empty}>기사를 고르거나 새 기사를 만드세요.</p></section>
+                ) : pagesState === 'error' ? (
+                  /* 쪽을 모르는 채로 저장하면 지워질 수 있다 — 편집을 열지 않는다 */
+                  <section className={`${m.card} ${m.edit}`}>
+                    <p role="alert" className={m.empty}>
+                      이 기사의 추가 쪽을 불러오지 못했습니다.<br />
+                      <button type="button" className={m.link} onClick={() => selectedArtId && fetchArticlePages(selectedArtId)}>다시 불러오기</button>
+                    </p>
+                  </section>
+                ) : (
+                  <EditPane
+                    inert={saving || draftPending || pagesState !== 'ready'}
+                    articleKey={`${inlineIsNew ? 'new' : selectedArtId}:${editorKey}`}
+                    form={inlineForm} setForm={v => {
+                      setInlineForm(p => (p ? { ...p, ...v } : p));
+                      // 글자 크기·간격은 모든 쪽에 적용된다 — 다른 쪽에서 잰 값은 더 믿지 않는다
+                      if (v.style_overrides) setClips(c => Object.fromEntries(Object.entries(c).map(([k, x]) => [k, k === 'main' ? x : { px: 0, sample: '', stale: true }])));
+                    }} isNew={inlineIsNew}
+                    pages={articlePages} setPages={setArticlePages} page={extra ? focusedPageIdx : null} setPage={setFocusedPageIdx}
+                    onPagesMoved={() => { setEditorKey(k => k + 1); setClips({}); }}
+                    tab={etab} setTab={setEtab} clips={clips}
+                    uploading={uploading} uploadingContent={uploadingContent}
+                    uploadingSlot={extra ? (uploadingPageSlot?.pageIdx === focusedPageIdx ? uploadingPageSlot.slotIdx : null) : uploadingSlotIdx}
+                    onSlotUpload={slot => {
+                      if (extra && focusedPageIdx !== null) { pendingPageSlot.current = { pageIdx: focusedPageIdx, slotIdx: slot }; pageSlotRef.current?.click(); }
+                      else { pendingSlot.current = slot; slotImgRef.current?.click(); }
+                    }}
+                    onContentUpload={() => contentFileRef.current?.click()}
+                    onContentDelete={deleteContentFile}
+                    onDelete={() => {
+                      if (!inlineIsNew) { if (selectedArtId) deleteArticle(selectedArtId); return; }
+                      if (uploading) { showError('사진이나 파일을 올리는 중입니다. 끝난 뒤에 취소해 주세요.'); return; }
+                      if (unsaved && !window.confirm('새 기사에 쓴 내용을 버릴까요?')) return;
+                      draftHandle.current?.finish();
+                      setInlineIsNew(false); setInlineForm(null); setNarrow('list');
+                    }}
+                  />
+                )}
+                <section className={`${m.card} ${m.preview}`} aria-label="지면 미리보기">
+                  <div className={m.bar}>
+                    <h2>{inlineForm ? `${extra ? (focusedPageIdx ?? 0) + 2 : 1}쪽 · ${templateLabel(extra ? extra.template : inlineForm.template)}` : '지면'}</h2>
+                    {inlineForm && (
+                      <DownloadBtn
+                        targetRef={previewDivRef as React.RefObject<HTMLElement>}
+                        filename={`TheMHJ_${magazine.month_name}${magazine.year}_${inlineForm.title.slice(0, 20)}${extra ? `_p${(focusedPageIdx ?? 0) + 2}` : ''}`}
+                        size="sm"
+                      />
+                    )}
+                  </div>
+                  <div className={m.sheet} tabIndex={0} role="group" aria-label="지면">
+                    {inlineForm ? (
+                      <div>
+                        {/* 232 = 지면 위아래의 머리·안내 줄 높이 */}
+                        <MagazineCanvas mobileReflow={false} viewportHeightFraction={1} viewportHeightOffsetPx={232}>
+                          <div ref={previewDivRef} className="mag-overflow-probe">
+                            <MagazinePage bgColor={bgCol}>
+                              {extra
+                                ? renderTemplate(extra.template ?? inlineForm.template, {
+                                  title: inlineForm.title,
+                                  author: inlineForm.author,
+                                  content: extra.content,
+                                  article_images: (extra.images ?? []).filter(Boolean),
+                                  image_positions: extra.image_positions ?? [],
+                                  image_captions: extra.captions ?? [],
+                                  image_url: '',
+                                  template: extra.template ?? inlineForm.template,
+                                  style_overrides: inlineForm.style_overrides ?? {},
+                                } as ArticlePreviewData, accentCol, bgCol, true)
+                                : renderTemplate(inlineForm.template, {
+                                  ...inlineForm,
+                                  article_images: (inlineForm.article_images ?? []).filter(Boolean),
+                                  image_url: '',
+                                } as ArticlePreviewData, accentCol, bgCol)}
+                            </MagazinePage>
+                          </div>
+                        </MagazineCanvas>
+                      </div>
+                    ) : <p className={m.empty}>기사를 고르면 지면이 나옵니다.</p>}
+                  </div>
+                  {inlineForm && clip && (
+                    <p className={`${m.fit} ${clip.px > 0 ? m.warn : ''}`} role="status">
+                      {clipText(clip) || '글이 지면에 다 들어갑니다'}
+                      {clip.px > 0 && <span>{clip.sample && `잘리는 문단: “${clip.sample}…” `}글을 줄이거나 쪽을 나누세요.</span>}
+                    </p>
+                  )}
+                </section>
+              </div>
+            </>
+          );
+        })()}
       </div>
 
       {/* ══════════════════════════════════════════
@@ -1067,259 +1180,6 @@ export default function MagazineDetailPage() {
                 />
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ══════════════════════════════════════════
-          탭 2: 기사 편집
-          ══════════════════════════════════════════ */}
-      {tab === 'articles' && (
-        <div className="article-edit-grid" style={{ padding: '0 24px', display: 'grid', gridTemplateColumns: '45% 55%', gap: '24px', alignItems: 'start', minWidth: 0 }}>
-
-          {/* ─── 좌: 기사 목록 + 인라인 폼 ─── */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0', minWidth: 0 }}>
-
-            {/* 목록 헤더 */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <p style={{ fontSize: '12px', fontWeight: 900, color: '#94A3B8', margin: 0 }}>
-                {sortedArticles.length}개 기사
-              </p>
-              <button onClick={openNewArticle} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#4F46E5', color: 'white', border: 'none', borderRadius: '999px', padding: '8px 16px', fontSize: '11px', fontWeight: 900, letterSpacing: '1px', cursor: 'pointer' }}>
-                <Plus size={12} /> 기사 추가
-              </button>
-            </div>
-
-            {/* 기사 카드 목록 */}
-            {sortedArticles.length === 0 && !inlineIsNew && (
-              <div style={{ textAlign: 'center', padding: '32px', color: '#CBD5E1', background: '#F8FAFC', borderRadius: '16px' }}>
-                <FileText size={28} style={{ marginBottom: '10px', opacity: 0.5 }} />
-                <p style={{ fontSize: '11px', fontWeight: 900, letterSpacing: '3px' }}>기사가 없습니다</p>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {sortedArticles.map((article, idx) => {
-                const isSelected = article.id === selectedArtId && !inlineIsNew;
-                const typeCfg = TYPE_CONFIG[(article.article_type as ArticleType) ?? 'article'];
-                const artStatus = ((article as Article & { article_status?: string }).article_status as ArticleStatus) ?? 'draft';
-                const statusCfg = STATUS_CONFIG[artStatus];
-                return (
-                  <div key={article.id}>
-                    <div onClick={() => selectArticle(article)} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', borderRadius: '12px', background: isSelected ? '#F0F4FF' : '#F8FAFC', border: isSelected ? '1.5px solid #4F46E5' : '1px solid #F1F5F9', cursor: 'pointer', transition: 'all 0.15s' }}>
-                      <span style={{ fontSize: '11px', fontWeight: 900, color: '#CBD5E1', width: '20px', textAlign: 'center', flexShrink: 0 }}>{idx + 1}</span>
-                      <div style={{ width: '40px', height: '54px', borderRadius: '6px', overflow: 'hidden', background: '#E2E8F0', flexShrink: 0, position: 'relative' }}>
-                        {article.image_url ? <SafeImage src={article.image_url} alt="" fill sizes="40px" style={{ objectFit: 'cover' }} /> : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ImageIcon size={14} color="#CBD5E1" /></div>}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', gap: '4px', marginBottom: '3px', flexWrap: 'wrap' }}>
-                          <span style={{ background: typeCfg.bg, color: typeCfg.color, borderRadius: '3px', padding: '1px 6px', fontSize: '8px', fontWeight: 900, letterSpacing: '1px' }}>{typeCfg.label}</span>
-                          <span style={{ background: statusCfg.bg, color: statusCfg.color, borderRadius: '3px', padding: '1px 6px', fontSize: '8px', fontWeight: 900 }}>{statusCfg.label}</span>
-                        </div>
-                        <p style={{ fontSize: '13px', fontWeight: 700, color: '#1A1A1A', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{article.title || '(제목 없음)'}</p>
-                        <p style={{ fontSize: '10px', color: '#94A3B8', margin: 0 }}>{article.author}</p>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flexShrink: 0 }}>
-                        <button onClick={e => { e.stopPropagation(); moveArticle(article.id, 'up'); }} disabled={idx === 0 || reordering} style={{ padding: '3px', border: '1px solid #F1F5F9', borderRadius: '5px', background: 'white', cursor: 'pointer', color: '#94A3B8', display: 'flex', opacity: idx === 0 ? 0.3 : 1 }}><ChevronUp size={11} /></button>
-                        <button onClick={e => { e.stopPropagation(); moveArticle(article.id, 'down'); }} disabled={idx === sortedArticles.length - 1 || reordering} style={{ padding: '3px', border: '1px solid #F1F5F9', borderRadius: '5px', background: 'white', cursor: 'pointer', color: '#94A3B8', display: 'flex', opacity: idx === sortedArticles.length - 1 ? 0.3 : 1 }}><ChevronDown size={11} /></button>
-                      </div>
-                    </div>
-
-                    {/* ─── 인라인 편집 폼 (선택된 기사) ─── */}
-                    {isSelected && inlineForm && (
-                      <div onClick={() => setFocusedPageIdx(null)}>
-                        <InlineForm
-                          form={inlineForm} setForm={v => setInlineForm(p => p ? { ...p, ...v } : p)}
-                          accentColor={accentCol} photoCount={photoCount}
-                          saving={savingArticle} error={formError} isNew={false}
-                          uploadingContent={uploadingContent}
-                          uploadingSlotIdx={uploadingSlotIdx}
-                          onSave={saveArticle}
-                          onDelete={() => deleteArticle(article.id)}
-                          onContentUpload={() => contentFileRef.current?.click()}
-                          onContentDelete={deleteContentFile}
-                          onSlotUpload={(idx) => { pendingSlot.current = idx; slotImgRef.current?.click(); }}
-                        />
-                      </div>
-                    )}
-                    {/* ─── 추가 페이지 섹션 (기본 접힘) ─── */}
-                    {isSelected && !inlineIsNew && (
-                      <div style={{ marginTop: '10px' }}>
-                        <CollapsibleSection title={`추가 페이지 (${pagesState === 'ready' ? `${articlePages.length}장` : pagesState === 'loading' ? '불러오는 중' : '불러오지 못함'})`}>
-                          {pagesState === 'error' && (
-                            <p role="alert" style={{ fontSize: '12px', color: '#B91C1C', margin: '10px 0' }}>
-                              추가 페이지를 불러오지 못했습니다.{' '}
-                              <button type="button" onClick={() => fetchArticlePages(article.id)} style={ghostBtn}>다시 불러오기</button>
-                            </p>
-                          )}
-                          {pagesState === 'ready' && <ArticlePagesSection
-                            pages={articlePages}
-                            setPages={setArticlePages}
-                            saving={savingPages}
-                            onSave={saveArticlePages}
-                            uploadingSlot={uploadingPageSlot}
-                            onImageUpload={(pi, si) => {
-                              pendingPageSlot.current = { pageIdx: pi, slotIdx: si };
-                              pageSlotRef.current?.click();
-                            }}
-                            accentColor={accentCol}
-                            onFocusPage={setFocusedPageIdx}
-                          />}
-                        </CollapsibleSection>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {/* ─── 인라인 폼: 새 기사 ─── */}
-              {inlineIsNew && inlineForm && (
-                <div style={{ border: '1.5px dashed #4F46E5', borderRadius: '12px', overflow: 'hidden', marginTop: '4px' }} onClick={() => setFocusedPageIdx(null)}>
-                  <div style={{ background: '#EEF2FF', padding: '8px 12px' }}>
-                    <p style={{ fontSize: '10px', fontWeight: 900, letterSpacing: '2px', color: '#4F46E5', margin: 0 }}>+ 새 기사</p>
-                  </div>
-                  <InlineForm
-                    form={inlineForm} setForm={v => setInlineForm(p => p ? { ...p, ...v } : p)}
-                    accentColor={accentCol} photoCount={photoCount}
-                    saving={savingArticle} error={formError} isNew={true}
-                    uploadingContent={uploadingContent}
-                    uploadingSlotIdx={uploadingSlotIdx}
-                    onSave={saveArticle}
-                    onDelete={() => { if (!canLeaveArticle()) return; setInlineIsNew(false); setInlineForm(null); }}
-                    onContentUpload={() => contentFileRef.current?.click()}
-                    onContentDelete={deleteContentFile}
-                    onSlotUpload={(idx) => { pendingSlot.current = idx; slotImgRef.current?.click(); }}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* ─── 우: 실시간 프리뷰 (스티키, 현재 포커스 페이지만) ─── */}
-          <div className="article-preview-panel" style={{ position: 'sticky', top: '80px', minWidth: 0, width: '100%', maxWidth: MAG_PAGE_W, minHeight: 0, margin: '0 auto', alignSelf: 'start' }}>
-            {inlineForm ? (() => {
-              const totalPageCount = 1 + articlePages.length;
-              const focusedExtraPage = focusedPageIdx !== null ? articlePages[focusedPageIdx] : null;
-              const currentTemplateName = focusedPageIdx === null
-                ? (TEMPLATE_META.find(t => t.key === inlineForm.template)?.label ?? 'Classic')
-                : (TEMPLATE_META.find(t => t.key === focusedExtraPage?.template)?.label ?? 'Classic');
-              const currentPageNum = focusedPageIdx === null ? 1 : focusedPageIdx + 2;
-
-              return (
-                <>
-                  {/* 헤더: 인디케이터 + 다운로드 */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                    <p style={{ fontSize: '9px', fontWeight: 900, letterSpacing: '3px', color: '#CBD5E1', textTransform: 'uppercase', margin: 0 }}>
-                      Page {currentPageNum}/{totalPageCount} · {currentTemplateName}
-                    </p>
-                    {focusedPageIdx === null && (
-                      <DownloadBtn
-                        targetRef={previewDivRef as React.RefObject<HTMLElement>}
-                        filename={`TheMHJ_${magazine.month_name}${magazine.year}_${inlineForm.title.slice(0, 20)}`}
-                        size="sm"
-                      />
-                    )}
-                  </div>
-
-                  {/* 현재 포커스 페이지 미리보기 (템플릿 기반) */}
-                  {focusedPageIdx === null ? (
-                    <MagazineCanvas mobileReflow={false}>
-                    <div ref={previewDivRef} className="mag-overflow-probe" style={{ border: '1px solid #F1F5F9', borderRadius: '12px', overflow: 'hidden' }}>
-                      <MagazinePage bgColor={bgCol}>
-                        {renderTemplate(inlineForm.template, {
-                          title: inlineForm.title,
-                          author: inlineForm.author,
-                          content: inlineForm.content,
-                          article_images: (inlineForm.article_images ?? []).filter(Boolean),
-                          image_positions: inlineForm.image_positions ?? [],
-                          image_url: '',
-                          template: inlineForm.template,
-                          style_overrides: inlineForm.style_overrides ?? {},
-                          kicker: inlineForm.kicker,
-                          subtitle: inlineForm.subtitle,
-                          sidebar_title: inlineForm.sidebar_title,
-                          sidebar_body: inlineForm.sidebar_body,
-                          directory_items: inlineForm.directory_items,
-                          quote_text: inlineForm.quote_text,
-                          quote_attribution: inlineForm.quote_attribution,
-                        } as ArticlePreviewData, accentCol, bgCol)}
-                      </MagazinePage>
-                    </div>
-                    </MagazineCanvas>
-                  ) : focusedExtraPage ? (
-                    <MagazineCanvas mobileReflow={false}>
-                    <div ref={previewDivRef} className="mag-overflow-probe" style={{ border: '1px solid #F1F5F9', borderRadius: '12px', overflow: 'hidden' }}>
-                      <MagazinePage bgColor={bgCol}>
-                        {renderTemplate(focusedExtraPage.template ?? inlineForm.template, {
-                          title: inlineForm.title,
-                          author: inlineForm.author,
-                          content: focusedExtraPage.content,
-                          article_images: (focusedExtraPage.images ?? []).filter(Boolean),
-                          image_url: '',
-                          template: focusedExtraPage.template ?? inlineForm.template,
-                          style_overrides: inlineForm.style_overrides ?? {},
-                        } as ArticlePreviewData, accentCol, bgCol, true)}
-                      </MagazinePage>
-                    </div>
-                    </MagazineCanvas>
-                  ) : null}
-
-                  {/* 지면 넘침 경고 — 잘려서 발행되기 전에 알림.
-                      측정은 텍스트 line box 실측이라(lib/magazine-clip.mjs) 이 경고가 뜨면
-                      실제로 글자가 사라진다. 어디서 끊기는지까지 보여줘 확인 비용을 없앤다. */}
-                  {overflowPx > 0 && (
-                    <div style={{
-                      marginTop: '10px',
-                      display: 'flex', alignItems: 'flex-start', gap: '8px',
-                      padding: '9px 12px',
-                      background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '8px',
-                    }}>
-                      <AlertTriangle size={15} color="#DC2626" style={{ flexShrink: 0, marginTop: '1px' }} />
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#B91C1C', lineHeight: 1.5 }}>
-                        본문이 지면을 <strong>약 {overflowPx}px</strong> 넘칩니다 — 이 상태로 발행하면 라이브에서 잘립니다. 본문/이미지를 줄이거나 페이지를 나눠 주세요.
-                        {overflowSample && (
-                          <>
-                            <br />
-                            <span style={{ fontWeight: 500, opacity: 0.85 }}>끊기는 부분: “{overflowSample}…”</span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* 페이지 전환 버튼 (추가 페이지 있을 때) */}
-                  {!inlineIsNew && totalPageCount > 1 && (
-                    <div style={{ display: 'flex', gap: '5px', marginTop: '12px', flexWrap: 'wrap' }}>
-                      <button
-                        onClick={() => setFocusedPageIdx(null)}
-                        style={{ padding: '4px 10px', borderRadius: '6px', border: focusedPageIdx === null ? `2px solid ${accentCol}` : '2px solid #F1F5F9', background: focusedPageIdx === null ? `${accentCol}15` : 'white', fontSize: '10px', fontWeight: 900, color: focusedPageIdx === null ? accentCol : '#94A3B8', cursor: 'pointer', transition: 'all 0.15s' }}
-                      >
-                        P1
-                      </button>
-                      {articlePages.map((_, pi) => (
-                        <button
-                          key={pi}
-                          onClick={() => setFocusedPageIdx(pi)}
-                          style={{ padding: '4px 10px', borderRadius: '6px', border: focusedPageIdx === pi ? `2px solid ${accentCol}` : '2px solid #F1F5F9', background: focusedPageIdx === pi ? `${accentCol}15` : 'white', fontSize: '10px', fontWeight: 900, color: focusedPageIdx === pi ? accentCol : '#94A3B8', cursor: 'pointer', transition: 'all 0.15s' }}
-                        >
-                          P{pi + 2}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* 액센트 색상 표시 */}
-                  <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: accentCol, display: 'inline-block' }} />
-                    <span style={{ fontSize: '10px', fontWeight: 700, color: '#94A3B8' }}>Accent: {accentCol}</span>
-                  </div>
-                </>
-              );
-            })() : (
-              <div style={{ aspectRatio: '210/297', background: '#F8FAFC', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #F1F5F9' }}>
-                <p style={{ fontSize: '11px', color: '#CBD5E1', fontWeight: 700, textAlign: 'center' }}>기사를 선택하면<br />미리보기가 표시됩니다</p>
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -1613,989 +1473,3 @@ function SpreadPage({ label, children, filename, onEdit, onPreview }: {
 }
 
 /* ─── 템플릿 레이아웃 다이어그램 ─── */
-function TemplateDiagram({ tplKey }: { tplKey: string }) {
-  const photo = (label: string, radius = '2px') => (
-    <div style={{ background: '#374151', borderRadius: radius, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px', width: '100%', height: '100%' }}>
-      <ImageIcon size={10} color="rgba(255,255,255,0.75)" strokeWidth={2} />
-      <span style={{ fontSize: '7px', fontWeight: 900, color: 'rgba(255,255,255,0.75)', lineHeight: 1 }}>{label}</span>
-    </div>
-  );
-  const line = (w: string, h = '2px', bg = '#E5E7EB') => (
-    <div style={{ height: h, background: bg, borderRadius: '1px', width: w, flexShrink: 0 }} />
-  );
-  const style: React.CSSProperties = { display: 'flex', height: '100%', padding: '5px', boxSizing: 'border-box' };
-
-  if (tplKey === 'photo-hero') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px' }}>
-      <div style={{ flex: 3, width: '100%' }}>{photo('A', '3px')}</div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-        {line('75%', '3px', '#D1D5DB')}{line('90%')}{line('65%')}
-      </div>
-    </div>
-  );
-  if (tplKey === 'classic') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-        {line('70%', '3px', '#D1D5DB')}{line('90%')}{line('55%')}
-      </div>
-      <div style={{ flex: 1, width: '100%' }}>{photo('A', '3px')}</div>
-    </div>
-  );
-  if (tplKey === 'photo-essay') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px' }}>
-      <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: '3px' }}>
-        {['A', 'B', 'C', 'D'].map(l => <div key={l} style={{ minHeight: 0 }}>{photo(l)}</div>)}
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-        {line('80%')}{line('60%')}
-      </div>
-    </div>
-  );
-  if (tplKey === 'story-2') return (
-    <div style={{ ...style, flexDirection: 'row', gap: '5px' }}>
-      <div style={{ width: '25%' }}>{photo('A', '3px')}</div>
-      <div style={{ width: '25%' }}>{photo('B', '3px')}</div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-        {line('90%', '3px', '#D1D5DB')}{line('80%')}{line('85%')}{line('70%')}
-      </div>
-    </div>
-  );
-  if (tplKey === 'text-only') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '3px', justifyContent: 'center' }}>
-      {line('45%', '2px', '#9CA3AF')}
-      {line('85%', '3px', '#D1D5DB')}
-      {line('90%')}{line('80%')}{line('90%')}{line('75%')}{line('85%')}
-    </div>
-  );
-  if (tplKey === 'cover') return (
-    <div style={{ ...style, padding: 0, position: 'relative' }}>
-      <div style={{ position: 'absolute', inset: 0, background: '#374151', borderRadius: '2px' }} />
-      <div style={{ position: 'absolute', top: '6px', left: '7px', fontSize: '9px', fontWeight: 900, color: 'white', letterSpacing: '1px' }}>MHJ</div>
-      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.7), transparent 55%)', borderRadius: '2px' }} />
-      <div style={{ position: 'absolute', left: '7px', right: '7px', bottom: '6px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-        {line('70%', '4px', 'rgba(255,255,255,0.9)')}
-        {line('50%', '2px', 'rgba(255,255,255,0.6)')}
-      </div>
-    </div>
-  );
-  if (tplKey === 'title-card') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px', justifyContent: 'center', alignItems: 'center' }}>
-      {line('30%', '2px', '#D1D5DB')}
-      <div style={{ height: '3px' }} />
-      {line('60%', '4px', '#374151')}
-      {line('70%', '4px', '#374151')}
-      <div style={{ height: '2px' }} />
-      {line('55%', '2px', '#D1D5DB')}
-      <div style={{ width: '12px', height: '1px', background: '#9CA3AF', margin: '3px 0' }} />
-      {line('25%', '2px', '#D1D5DB')}
-    </div>
-  );
-  if (tplKey === 'sidebar') return (
-    <div style={{ ...style, flexDirection: 'row', gap: '4px' }}>
-      <div style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-        {line('80%', '3px', '#D1D5DB')}
-        {line('95%')}{line('85%')}{line('90%')}{line('70%')}
-      </div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center', background: '#F3F1EC', borderLeft: '2px solid #9CA3AF', padding: '3px' }}>
-        {line('70%', '2px', '#9CA3AF')}
-        {line('90%')}{line('75%')}{line('85%')}
-      </div>
-    </div>
-  );
-  if (tplKey === 'directory') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px' }}>
-      {line('40%', '3px', '#374151')}
-      {line('25%', '1px', '#9CA3AF')}
-      <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
-        {[0, 1, 2].map(i => (
-          <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
-            <div style={{ fontSize: '8px', color: '#9CA3AF', fontStyle: 'italic', fontWeight: 900 }}>0{i + 1}</div>
-            {line('90%', '2px', '#374151')}
-            {line('70%', '1px', '#D1D5DB')}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-  if (tplKey === 'pull-quote') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '3px', justifyContent: 'center', alignItems: 'center', position: 'relative' }}>
-      <span style={{ position: 'absolute', top: '4px', left: '10px', fontFamily: '"Playfair Display", "Noto Sans KR", serif', fontStyle: 'italic', fontSize: '28px', color: '#9CA3AF', opacity: 0.4, lineHeight: 1 }}>“</span>
-      {line('70%', '4px', '#374151')}
-      {line('85%', '4px', '#374151')}
-      {line('55%', '4px', '#374151')}
-      <div style={{ height: '4px' }} />
-      {line('25%', '2px', '#9CA3AF')}
-    </div>
-  );
-  if (tplKey === 'mums-note') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
-      {/* 타이틀 + 구분선 */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', width: '100%', alignItems: 'center' }}>
-        {line('55%', '3px', '#374151')}
-        {line('100%', '1px', '#E5E7EB')}
-      </div>
-      {/* 오너먼트 원 */}
-      <div style={{ width: '22%', aspectRatio: '1 / 1', borderRadius: '50%', border: '1px solid #9CA3AF', margin: '1px 0' }} />
-      {/* 본문 */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', width: '100%', alignItems: 'center' }}>
-        {line('90%')}{line('85%')}{line('92%')}{line('65%')}
-      </div>
-      {/* 하단 구분선 */}
-      {line('100%', '1px', '#E5E7EB')}
-    </div>
-  );
-  if (tplKey === 'little-notes' || tplKey === 'little-note') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
-      {/* 타이틀 + 구분선 */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', width: '100%', alignItems: 'center' }}>
-        {line('55%', '3px', '#374151')}
-        {line('100%', '1px', '#E5E7EB')}
-      </div>
-      {/* 이미지 */}
-      <div style={{ width: '38%', aspectRatio: '4 / 5' }}>{photo('A', '2px')}</div>
-      {/* 따옴표 + 인용 */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', width: '100%', alignItems: 'center', position: 'relative' }}>
-        <span style={{ fontFamily: '"Playfair Display", "Noto Sans KR", serif', fontStyle: 'italic', fontSize: '14px', color: '#9CA3AF', opacity: 0.5, lineHeight: 0.5 }}>“</span>
-        {line('75%', '2px', '#374151')}
-        {line('55%', '2px', '#374151')}
-      </div>
-      {/* 하단 구분선 */}
-      {line('100%', '1px', '#E5E7EB')}
-    </div>
-  );
-  if (tplKey === 'middle') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px' }}>
-      <div style={{ flex: 1.2, width: '100%' }}>{photo('A', '2px')}</div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-        {line('70%', '3px', '#D1D5DB')}{line('90%')}{line('80%')}{line('85%')}
-      </div>
-    </div>
-  );
-  if (tplKey === 'feature-half') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '4px' }}>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-        {line('70%', '3px', '#D1D5DB')}{line('90%')}{line('80%')}{line('85%')}
-      </div>
-      <div style={{ flex: 1.2, width: '100%' }}>{photo('A', '2px')}</div>
-    </div>
-  );
-  if (tplKey === 'left') return (
-    <div style={{ ...style, flexDirection: 'row', gap: '4px' }}>
-      <div style={{ width: '42%', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-        <div style={{ flex: 1 }}>{photo('A', '2px')}</div>
-        <div style={{ flex: 1 }}>{photo('B', '2px')}</div>
-        <div style={{ flex: 1 }}>{photo('C', '2px')}</div>
-      </div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-        {line('90%', '3px', '#D1D5DB')}{line('85%')}{line('90%')}{line('70%')}
-      </div>
-    </div>
-  );
-  if (tplKey === 'right') return (
-    <div style={{ ...style, flexDirection: 'row', gap: '4px' }}>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-        {line('90%', '3px', '#D1D5DB')}{line('85%')}{line('90%')}{line('70%')}
-      </div>
-      <div style={{ width: '42%', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-        <div style={{ flex: 1 }}>{photo('A', '2px')}</div>
-        <div style={{ flex: 1 }}>{photo('B', '2px')}</div>
-        <div style={{ flex: 1 }}>{photo('C', '2px')}</div>
-      </div>
-    </div>
-  );
-  if (tplKey === 'special') return (
-    <div style={{ ...style, padding: '3px' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(3, 1fr)', gap: '2px', width: '100%', height: '100%' }}>
-        {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map(l => (
-          <div key={l} style={{ minHeight: 0 }}>{photo(l, '1px')}</div>
-        ))}
-      </div>
-    </div>
-  );
-  if (tplKey === 'free') return (
-    <div style={{ ...style, flexDirection: 'column', gap: '3px', justifyContent: 'center' }}>
-      {line('45%', '2px', '#9CA3AF')}
-      {line('85%', '3px', '#D1D5DB')}
-      {line('90%')}{line('80%')}{line('90%')}{line('75%')}{line('85%')}
-    </div>
-  );
-  /* split */
-  return (
-    <div style={{ ...style, flexDirection: 'row', gap: '5px' }}>
-      <div style={{ width: '45%' }}>{photo('A', '3px')}</div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-        {line('90%', '3px', '#D1D5DB')}{line('80%')}{line('85%')}{line('70%')}
-      </div>
-    </div>
-  );
-}
-
-/* ─── 디렉토리 항목 편집기 (2D) ─── */
-function DirectoryItemsEditor({
-  items, onChange, accentColor = '#8A6B4F',
-}: {
-  items: DirectoryItem[];
-  onChange: (next: DirectoryItem[]) => void;
-  accentColor?: string;
-}) {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const patch = (idx: number, delta: Partial<DirectoryItem>) => {
-    onChange(items.map((it, i) => (i === idx ? { ...it, ...delta } : it)));
-  };
-  const remove = (idx: number) => onChange(items.filter((_, i) => i !== idx));
-  const move = (idx: number, dir: 'up' | 'down') => {
-    const swap = dir === 'up' ? idx - 1 : idx + 1;
-    if (swap < 0 || swap >= items.length) return;
-    const next = [...items];
-    [next[idx], next[swap]] = [next[swap], next[idx]];
-    onChange(next);
-  };
-  const add = () => onChange([...items, { number: pad(items.length + 1), title: '' }]);
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      {items.length === 0 && (
-        <p style={{ fontSize: '11px', color: '#94A3B8', textAlign: 'center', padding: '14px 8px', margin: 0, fontStyle: 'italic' }}>
-          목차 항목이 없습니다. 아래 버튼으로 추가하세요.
-        </p>
-      )}
-      {items.map((item, i) => (
-        <div
-          key={i}
-          style={{
-            border: '1px solid #F1F5F9',
-            borderRadius: '10px',
-            padding: '10px',
-            background: '#FAFAF9',
-            display: 'flex', flexDirection: 'column', gap: '6px',
-          }}
-        >
-          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-            <input
-              value={item.number ?? ''}
-              onChange={e => patch(i, { number: e.target.value })}
-              placeholder={pad(i + 1)}
-              style={{ ...inputStyle, width: '60px', textAlign: 'center', padding: '7px 8px', fontSize: '12px' }}
-              aria-label="항목 번호"
-            />
-            <input
-              type="number"
-              value={item.page ?? ''}
-              onChange={e => patch(i, { page: e.target.value ? Number(e.target.value) : undefined })}
-              placeholder="p."
-              style={{ ...inputStyle, width: '70px', textAlign: 'center', padding: '7px 8px', fontSize: '12px' }}
-              aria-label="페이지 번호"
-            />
-            <div style={{ flex: 1 }} />
-            <button
-              type="button"
-              onClick={() => move(i, 'up')}
-              disabled={i === 0}
-              style={{ padding: '5px', background: 'white', border: '1px solid #F1F5F9', borderRadius: '6px', cursor: i === 0 ? 'default' : 'pointer', opacity: i === 0 ? 0.3 : 1, display: 'flex', color: '#64748B' }}
-              aria-label="위로 이동"
-            >
-              <ChevronUp size={12} />
-            </button>
-            <button
-              type="button"
-              onClick={() => move(i, 'down')}
-              disabled={i === items.length - 1}
-              style={{ padding: '5px', background: 'white', border: '1px solid #F1F5F9', borderRadius: '6px', cursor: i === items.length - 1 ? 'default' : 'pointer', opacity: i === items.length - 1 ? 0.3 : 1, display: 'flex', color: '#64748B' }}
-              aria-label="아래로 이동"
-            >
-              <ChevronDown size={12} />
-            </button>
-            <button
-              type="button"
-              onClick={() => remove(i)}
-              style={{ padding: '5px', background: '#FEF2F2', border: '1px solid #FEE2E2', borderRadius: '6px', cursor: 'pointer', color: '#EF4444', display: 'flex' }}
-              aria-label="항목 삭제"
-            >
-              <X size={12} />
-            </button>
-          </div>
-          <input
-            value={item.title}
-            onChange={e => patch(i, { title: e.target.value })}
-            placeholder="항목 제목"
-            style={inputStyle}
-          />
-          <textarea
-            value={item.description ?? ''}
-            onChange={e => patch(i, { description: e.target.value })}
-            placeholder="설명 (선택)"
-            rows={2}
-            style={{ ...inputStyle, resize: 'vertical' }}
-          />
-        </div>
-      ))}
-      <button
-        type="button"
-        onClick={add}
-        style={{
-          padding: '10px',
-          background: 'white',
-          border: `1.5px dashed ${accentColor}`,
-          borderRadius: '10px',
-          color: accentColor,
-          fontSize: '11px',
-          fontWeight: 800,
-          letterSpacing: '1.5px',
-          textTransform: 'uppercase',
-          cursor: 'pointer',
-        }}
-      >
-        + 항목 추가
-      </button>
-    </div>
-  );
-}
-
-/* ─── 접이식 섹션 헬퍼 ─── */
-function CollapsibleSection({
-  title, defaultOpen = false, children,
-}: {
-  title: string;
-  defaultOpen?: boolean;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div style={{ border: '1px solid #F1F5F9', borderRadius: '10px', background: 'white', overflow: 'hidden' }}>
-      <button
-        type="button"
-        onClick={() => setOpen(o => !o)}
-        style={{
-          width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          padding: '10px 14px', background: 'transparent', border: 'none', cursor: 'pointer',
-          fontSize: '10px', fontWeight: 900, letterSpacing: '3px', textTransform: 'uppercase',
-          color: '#1A1A1A',
-        }}
-      >
-        <span>{title}</span>
-        {open ? <ChevronUp size={14} color="#94A3B8" /> : <ChevronDown size={14} color="#94A3B8" />}
-      </button>
-      {open && <div style={{ padding: '4px 14px 14px', borderTop: '1px solid #F8FAFC' }}>{children}</div>}
-    </div>
-  );
-}
-
-/* ════════════════════════════════════════════
-   인라인 편집 폼 컴포넌트
-   ════════════════════════════════════════════ */
-function InlineForm({
-  form, setForm, accentColor, photoCount,
-  saving, error, isNew,
-  uploadingContent, uploadingSlotIdx,
-  onSave, onDelete, onContentUpload, onContentDelete, onSlotUpload,
-}: {
-  form: ArticleInput;
-  setForm: (patch: Partial<ArticleInput>) => void;
-  accentColor: string;
-  photoCount: number;
-  saving: boolean;
-  error: string;
-  isNew: boolean;
-  uploadingContent: boolean;
-  uploadingSlotIdx: number | null;
-  onSave: () => void;
-  onDelete: () => void;
-  onContentUpload: () => void;
-  onContentDelete: () => void;
-  onSlotUpload: (idx: number) => void;
-}) {
-  return (
-    <div style={{ background: 'white', borderRadius: '12px', padding: '16px', border: '1px solid #F1F5F9', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-
-      {/* 상태 */}
-      <div>
-        <label style={labelStyle}>상태</label>
-        <div style={{ display: 'flex', gap: '6px' }}>
-          {(Object.entries(STATUS_CONFIG) as [ArticleStatus, typeof STATUS_CONFIG[ArticleStatus]][]).map(([key, cfg]) => (
-            <button key={key} type="button" onClick={() => setForm({ article_status: key })}
-              style={{ flex: 1, padding: '7px 4px', borderRadius: '10px', cursor: 'pointer', fontSize: '10px', fontWeight: 900, transition: 'all 0.15s', border: form.article_status === key ? `2px solid ${cfg.color}` : '2px solid #F1F5F9', background: form.article_status === key ? cfg.bg : 'white', color: form.article_status === key ? cfg.color : '#CBD5E1' }}>
-              {cfg.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* 템플릿 선택 (기본 열림) — 카테고리 구조 */}
-      <CollapsibleSection title="템플릿" defaultOpen>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {/* Legacy 안내 배너 */}
-          {LEGACY_TEMPLATES.includes(form.template) && (
-            <div style={{ padding: '8px 12px', background: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '8px', fontSize: '11px', color: '#92400E', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <AlertCircle size={12} />
-              <span>현재 template: <strong>{form.template}</strong> (legacy). 아래 신규 카테고리에서 재선택 권장.</span>
-            </div>
-          )}
-
-          {TEMPLATE_CATEGORIES.map(cat => (
-            <div key={cat.key}>
-              <p style={{
-                fontSize: '9px', fontWeight: 900, letterSpacing: '3px',
-                color: '#94A3B8', textTransform: 'uppercase',
-                margin: '0 0 8px', paddingLeft: '2px',
-              }}>
-                {cat.label}
-              </p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                {cat.templates.map(t => {
-                  const selected = form.template === t.key;
-                  const handleSelect = () => {
-                    const patch: Partial<ArticleInput> = { template: t.key };
-                    if (t.key === 'mums-note') patch.title = "Mum's Note";
-                    else if (t.key === 'little-notes') patch.title = 'Little Notes';
-                    setForm(patch);
-                  };
-                  return (
-                    <button key={t.key} type="button" onClick={handleSelect}
-                      style={{ padding: 0, borderRadius: '10px', cursor: 'pointer', overflow: 'hidden', border: selected ? `2px solid ${accentColor}` : '2px solid #F1F5F9', background: selected ? `${accentColor}10` : 'white', transition: 'background 0.15s, border-color 0.15s' }}>
-                      <div style={{ aspectRatio: '42 / 55', overflow: 'hidden', background: selected ? 'white' : '#F8FAFC' }}>
-                        <TemplateDiagram tplKey={t.key} />
-                      </div>
-                      <div style={{ padding: '6px 6px 7px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        <p style={{ fontSize: '9px', fontWeight: 900, color: selected ? accentColor : '#1A1A1A', margin: 0, textTransform: 'uppercase', letterSpacing: '1px' }}>{t.label}</p>
-                        <p style={{ fontSize: '8px', color: '#94A3B8', margin: 0, lineHeight: 1.3 }}>{t.desc}</p>
-                        <p style={{ fontSize: '7px', fontWeight: 700, color: '#CBD5E1', margin: 0, letterSpacing: '1px' }}>사진 {t.photos}장</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </CollapsibleSection>
-
-      {/* 2D: 템플릿별 전용 필드 */}
-      {(form.template === 'title-card' || form.template === 'photo-hero') && (
-        <CollapsibleSection title="타이틀 · 소제목" defaultOpen>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div>
-              <label style={labelStyle}>Kicker (카테고리 라벨)</label>
-              <input
-                value={form.kicker}
-                onChange={e => setForm({ kicker: e.target.value })}
-                placeholder={form.template === 'photo-hero' ? 'Feature / Essay / Story' : 'Title Card'}
-                style={inputStyle}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Subtitle (standfirst)</label>
-              <textarea
-                value={form.subtitle}
-                onChange={e => setForm({ subtitle: e.target.value })}
-                placeholder="기사 소제목 또는 스탠드퍼스트 (최대 220자 권장)"
-                rows={3}
-                style={{ ...inputStyle, resize: 'vertical' }}
-              />
-              <p style={{ fontSize: '10px', color: '#94A3B8', marginTop: '4px', marginBottom: 0 }}>
-                비우면 본문 첫 단락이 자동으로 사용됩니다.
-              </p>
-            </div>
-          </div>
-        </CollapsibleSection>
-      )}
-
-      {/* left/right 도 사진 컬럼 하단에 인포블록 슬롯을 갖는다(비우면 렌더되지 않음).
-          영업시간·준비물 같은 실용 정보를 본문에서 빼 지면 넘침을 예방한다. */}
-      {(form.template === 'sidebar' || form.template === 'left' || form.template === 'right') && (
-        <CollapsibleSection title="인포블록 콘텐츠" defaultOpen={form.template === 'sidebar'}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {form.template !== 'sidebar' && (
-              <p style={{ fontSize: '11px', color: '#64748B', margin: 0, lineHeight: 1.5 }}>
-                사진 컬럼 아래에 작은 정보 상자로 들어갑니다. 영업시간·준비물·링크처럼
-                산문이 아닌 실용 정보를 여기 두면 본문 분량을 잡아먹지 않습니다.
-                <strong> 비워 두면 아무것도 표시되지 않습니다.</strong>
-              </p>
-            )}
-            <div>
-              <label style={labelStyle}>Sidebar Title (소제목, optional)</label>
-              <input
-                value={form.sidebar_title}
-                onChange={e => setForm({ sidebar_title: e.target.value })}
-                placeholder="References / Tips / 참고"
-                style={inputStyle}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Sidebar Body (인포블록 본문)</label>
-              <Suspense fallback={<div style={{ ...inputStyle, minHeight: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#CBD5E1' }}><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /></div>}>
-                <TipTapEditor
-                  content={form.sidebar_body}
-                  onChange={html => setForm({ sidebar_body: html })}
-                  placeholder="리스트, 링크, 이미지 삽입 가능. 하단 사진이 필요하면 본문 에디터에서 2열/3열 이미지 블록 사용."
-                />
-              </Suspense>
-            </div>
-          </div>
-        </CollapsibleSection>
-      )}
-
-      {form.template === 'special' && (
-        <div style={{ padding: '10px 12px', background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '8px', fontSize: '11px', color: '#166534' }}>
-          사진 9장 권장. 부족하면 빈 셀로 표시됩니다. 9-point 위치 조정은 아래 기사 사진 섹션에서.
-        </div>
-      )}
-
-      {form.template === 'directory' && (
-        <CollapsibleSection title={`목차 항목 (${form.directory_items.length})`} defaultOpen>
-          <DirectoryItemsEditor
-            items={form.directory_items}
-            onChange={(next) => setForm({ directory_items: next })}
-            accentColor={accentColor}
-          />
-        </CollapsibleSection>
-      )}
-
-      {form.template === 'pull-quote' && (
-        <CollapsibleSection title="인용구" defaultOpen>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div>
-              <label style={labelStyle}>Quote Text</label>
-              <textarea
-                value={form.quote_text}
-                onChange={e => setForm({ quote_text: e.target.value })}
-                placeholder="인용할 문장을 입력하세요."
-                rows={4}
-                style={{ ...inputStyle, resize: 'vertical' }}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Attribution</label>
-              <input
-                value={form.quote_attribution}
-                onChange={e => setForm({ quote_attribution: e.target.value })}
-                placeholder="— Yussi"
-                style={inputStyle}
-              />
-              <p style={{ fontSize: '10px', color: '#94A3B8', marginTop: '4px', marginBottom: 0 }}>
-                비우면 저자(author) 값이 기본 표시됩니다.
-              </p>
-            </div>
-          </div>
-        </CollapsibleSection>
-      )}
-
-      {/* Little Notes 전용 — 인용구 + 서명 (content 대신) */}
-      {(form.template === 'little-notes' || form.template === 'little-note') && (
-        <CollapsibleSection title="인용구 · 서명" defaultOpen>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div>
-              <label style={labelStyle}>Quote</label>
-              <textarea
-                value={form.quote_text}
-                onChange={e => setForm({ quote_text: e.target.value })}
-                placeholder="아이의 말 / 짧은 닫는 인용구"
-                rows={4}
-                style={{ ...inputStyle, resize: 'vertical' }}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Signature</label>
-              <input
-                value={form.quote_attribution}
-                onChange={e => setForm({ quote_attribution: e.target.value })}
-                placeholder="예: Min (7세)"
-                style={inputStyle}
-              />
-              <p style={{ fontSize: '10px', color: '#94A3B8', marginTop: '4px', marginBottom: 0 }}>
-                앞에 em-dash(—)가 자동으로 붙습니다. 비우면 저자(author)가 사용됩니다.
-              </p>
-            </div>
-          </div>
-        </CollapsibleSection>
-      )}
-
-      {/* 제목 — mums-note / little-notes는 고정 타이틀 */}
-      {(form.template === 'mums-note' || form.template === 'little-notes' || form.template === 'little-note') ? (
-        <div>
-          <label style={labelStyle}>타이틀 (고정)</label>
-          <div style={{
-            ...inputStyle,
-            background: '#F8FAFC',
-            color: '#64748B',
-            fontFamily: '"Playfair Display", "Noto Sans KR", serif',
-            fontStyle: 'italic',
-            fontWeight: 700,
-            display: 'flex', alignItems: 'center', gap: '8px',
-            cursor: 'not-allowed',
-          }}>
-            <AlertCircle size={12} style={{ color: '#CBD5E1' }} />
-            {form.template === 'mums-note' ? "Mum's Note" : 'Little Notes'}
-            <span style={{ marginLeft: 'auto', fontFamily: 'inherit', fontSize: '10px', fontWeight: 400, color: '#CBD5E1', fontStyle: 'normal' }}>
-              변경 불가
-            </span>
-          </div>
-        </div>
-      ) : (
-        <div>
-          <label style={labelStyle}>제목 *</label>
-          <input value={form.title} onChange={e => setForm({ title: e.target.value })} placeholder="기사 제목" style={inputStyle} />
-        </div>
-      )}
-
-      {/* 저자 + 날짜 */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-        <div>
-          <label style={labelStyle}>저자 (복수 선택 가능)</label>
-          {/* 체크박스 다중 선택 */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
-            {['PeNnY', 'Yussi', 'Min', 'Hyun', 'Jin'].map(name => {
-              const selected = form.author.split(',').map(s => s.trim()).filter(Boolean).includes(name);
-              return (
-                <button
-                  key={name}
-                  type="button"
-                  onClick={() => {
-                    const current = form.author.split(',').map(s => s.trim()).filter(Boolean);
-                    const next = selected ? current.filter(n => n !== name) : [...current, name];
-                    setForm({ author: next.join(', ') });
-                  }}
-                  style={{
-                    padding: '5px 11px', borderRadius: '999px', cursor: 'pointer',
-                    fontSize: '11px', fontWeight: 700,
-                    border: selected ? '1.5px solid #4F46E5' : '1.5px solid #F1F5F9',
-                    background: selected ? '#EEF2FF' : '#F8FAFC',
-                    color: selected ? '#4F46E5' : '#94A3B8',
-                    transition: 'all 0.15s',
-                  }}
-                >
-                  {name}
-                </button>
-              );
-            })}
-          </div>
-          {/* 기타 직접 입력 */}
-          <input
-            placeholder="기타 이름 입력 후 Enter"
-            style={{ ...inputStyle, fontSize: '12px', padding: '8px 12px' }}
-            onKeyDown={e => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                const val = (e.currentTarget as HTMLInputElement).value.trim();
-                if (!val) return;
-                const current = form.author.split(',').map(s => s.trim()).filter(Boolean);
-                if (!current.includes(val)) setForm({ author: [...current, val].join(', ') });
-                (e.currentTarget as HTMLInputElement).value = '';
-              }
-            }}
-          />
-          {form.author && (
-            <p style={{ fontSize: '10px', color: '#94A3B8', marginTop: '4px', marginBottom: 0 }}>
-              선택됨: <strong style={{ color: '#4F46E5' }}>{form.author}</strong>
-            </p>
-          )}
-        </div>
-        <div>
-          <label style={labelStyle}>날짜</label>
-          <input value={form.date} onChange={e => setForm({ date: e.target.value })} style={inputStyle} />
-        </div>
-      </div>
-
-      {/* 기사 사진 슬롯 (기본 열림) */}
-      {photoCount > 0 && (
-        <CollapsibleSection
-          title={`기사 사진 (${(form.article_images ?? []).filter(Boolean).length}/${photoCount})`}
-          defaultOpen
-        >
-          <div style={{ display: 'grid', gridTemplateColumns: photoCount === 1 ? '1fr' : 'repeat(2, 1fr)', gap: '8px' }}>
-            {Array.from({ length: photoCount }, (_, i) => {
-              const src = form.article_images?.[i] ?? '';
-              const pos = form.image_positions?.[i] ?? 'center';
-              const isUp = uploadingSlotIdx === i;
-              const POS_LABELS: Record<string, string> = { 'top left': '좌상', 'top': '상', 'top right': '우상', 'left': '좌', 'center': '중', 'right': '우', 'bottom left': '좌하', 'bottom': '하', 'bottom right': '우하' };
-              const POS_GRID = ['top left', 'top', 'top right', 'left', 'center', 'right', 'bottom left', 'bottom', 'bottom right'];
-              return (
-                <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <div onClick={() => !isUp && onSlotUpload(i)} style={{ border: '2px dashed #F1F5F9', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', background: '#F8FAFC', aspectRatio: '4/3', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {src
-                      // eslint-disable-next-line @next/next/no-img-element
-                      ? <img src={src} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: pos }} />
-                      : <div style={{ color: '#CBD5E1', textAlign: 'center' }}>{isUp ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <ImageIcon size={14} />}<p style={{ fontSize: '9px', fontWeight: 700, margin: '3px 0 0' }}>사진 {i + 1}</p></div>
-                    }
-                    {src && (
-                      <button type="button" onClick={e => { e.stopPropagation(); const imgs = [...(form.article_images ?? [])]; imgs[i] = ''; setForm({ article_images: imgs }); }}
-                        style={{ position: 'absolute', top: '3px', right: '3px', background: 'rgba(0,0,0,0.5)', border: 'none', borderRadius: '50%', padding: '2px', cursor: 'pointer', color: 'white', display: 'flex' }}>
-                        <X size={10} />
-                      </button>
-                    )}
-                  </div>
-                  {/* 포지션 3×3 그리드 */}
-                  {src && (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '2px' }}>
-                      {POS_GRID.map(p => (
-                        <button key={p} type="button" onClick={() => { const positions = [...(form.image_positions ?? [])]; positions[i] = p; setForm({ image_positions: positions }); }}
-                          style={{ padding: '3px 2px', border: pos === p ? '1.5px solid #4F46E5' : '1px solid #F1F5F9', borderRadius: '4px', background: pos === p ? '#EEF2FF' : 'white', cursor: 'pointer', fontSize: '8px', fontWeight: 700, color: pos === p ? '#4F46E5' : '#CBD5E1', lineHeight: 1 }}>
-                          {POS_LABELS[p]}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </CollapsibleSection>
-      )}
-
-      {/* 본문 TipTap — little-notes는 인용구로 대체되므로 숨김 */}
-      {form.template !== 'little-notes' && form.template !== 'little-note' && (
-        <CollapsibleSection title="텍스트 본문" defaultOpen={form.template === 'mums-note'}>
-          <Suspense fallback={<div style={{ ...inputStyle, minHeight: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#CBD5E1' }}><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /></div>}>
-            <TipTapEditor content={form.content} onChange={html => setForm({ content: html })} placeholder={form.template === 'mums-note' ? "Yussi의 여는 에세이 — 첫 글자는 자동 드롭캡." : "기사 텍스트..."} />
-          </Suspense>
-        </CollapsibleSection>
-      )}
-
-      {/* 콘텐츠 파일 (기본 접힘) */}
-      <CollapsibleSection title="콘텐츠 파일 (이미지 / PDF)">
-        <div onClick={onContentUpload} style={{ border: '2px dashed #F1F5F9', borderRadius: '10px', padding: '10px', textAlign: 'center', cursor: 'pointer', background: '#F8FAFC' }}>
-          {form.pdf_url ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px' }}>
-              <FileText size={20} color="#4F46E5" style={{ flexShrink: 0 }} />
-              <p style={{ fontSize: '11px', fontWeight: 700, color: '#1A1A1A', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                {form.pdf_url.split('/').pop()?.slice(0, 30)}
-              </p>
-              <button
-                type="button"
-                onClick={e => { e.stopPropagation(); onContentDelete(); }}
-                style={{ flexShrink: 0, background: '#FEF2F2', border: '1px solid #FEE2E2', borderRadius: '6px', padding: '3px 6px', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
-                title="파일 삭제"
-              >
-                <X size={12} color="#EF4444" />
-              </button>
-            </div>
-          ) : (
-            <div style={{ color: '#CBD5E1', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '6px 0' }}>
-              {uploadingContent ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <Upload size={16} />}
-              <p style={{ fontSize: '10px', fontWeight: 700, margin: 0 }}>{uploadingContent ? '업로드 중...' : '파일 업로드'}</p>
-            </div>
-          )}
-        </div>
-      </CollapsibleSection>
-
-      {/* 스타일 조정 패널 (접이식) */}
-      <StyleOverridePanel
-        value={form.style_overrides ?? {}}
-        onChange={(so) => setForm({ style_overrides: so })}
-        accentColor={accentColor}
-      />
-
-      {/* 에러 */}
-      {error && (
-        <div style={{ color: '#EF4444', fontSize: '12px', padding: '10px 14px', background: '#FEF2F2', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <AlertCircle size={13} style={{ flexShrink: 0 }} />{error}
-        </div>
-      )}
-
-      {/* 저장/삭제 버튼 */}
-      <div style={{ display: 'flex', gap: '8px' }}>
-        <button onClick={onSave} disabled={saving}
-          style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', background: '#4F46E5', color: 'white', border: 'none', borderRadius: '999px', padding: '11px 16px', fontSize: '11px', fontWeight: 900, letterSpacing: '1px', cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.7 : 1, textTransform: 'uppercase' }}>
-          {saving ? <Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} /> : <Check size={12} />}
-          {saving ? '저장 중...' : isNew ? '기사 추가' : '저장'}
-        </button>
-        <button onClick={onDelete} style={{ padding: '11px 16px', background: 'white', color: '#EF4444', border: '1px solid #FEE2E2', borderRadius: '999px', fontSize: '11px', fontWeight: 900, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Trash2 size={12} />{isNew ? '취소' : '삭제'}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/* ════════════════════════════════════════════
-   추가 페이지 섹션 컴포넌트
-   ════════════════════════════════════════════ */
-function ArticlePagesSection({
-  pages, setPages, saving, onSave, uploadingSlot, onImageUpload, accentColor, onFocusPage,
-}: {
-  pages: ArticlePage[];
-  setPages: (pages: ArticlePage[]) => void;
-  saving: boolean;
-  onSave: () => void;
-  uploadingSlot: { pageIdx: number; slotIdx: number } | null;
-  onImageUpload: (pageIdx: number, slotIdx: number) => void;
-  accentColor: string;
-  onFocusPage: (pageIdx: number) => void;
-}) {
-  function addPage() {
-    setPages([...pages, { article_id: 0, page_number: pages.length + 1, template: 'classic', content: '', images: [], captions: [] }]);
-  }
-  function deletePage(idx: number) {
-    setPages(pages.filter((_, i) => i !== idx));
-  }
-  function movePage(idx: number, dir: 'up' | 'down') {
-    const next = [...pages];
-    const swap = dir === 'up' ? idx - 1 : idx + 1;
-    if (swap < 0 || swap >= next.length) return;
-    [next[idx], next[swap]] = [next[swap], next[idx]];
-    setPages(next);
-  }
-  function updatePage(idx: number, patch: Partial<ArticlePage>) {
-    setPages(pages.map((p, i) => i === idx ? { ...p, ...patch } : p));
-  }
-
-  return (
-    <div style={{ border: '1.5px solid #E8DDD4', borderRadius: '12px', overflow: 'hidden', marginTop: '10px' }}>
-      {/* 헤더 */}
-      <div style={{ background: '#FFF9F5', padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #F1F5F9' }}>
-        <p style={{ fontSize: '10px', fontWeight: 900, letterSpacing: '3px', color: '#9C8B7A', margin: 0, textTransform: 'uppercase' }}>
-          추가 페이지 {pages.length > 0 ? `(${pages.length})` : ''}
-        </p>
-        <span style={{ fontSize: '10px', color: '#CBD5E1' }}>기사 본문 이후 페이지</span>
-      </div>
-
-      {/* 페이지 없음 안내 */}
-      {pages.length === 0 && (
-        <div style={{ padding: '16px', textAlign: 'center', color: '#CBD5E1', fontSize: '11px', fontWeight: 700 }}>
-          추가 페이지가 없습니다
-        </div>
-      )}
-
-      {/* 페이지 목록 */}
-      {pages.map((page, pi) => {
-        const photoCount = TEMPLATE_PHOTO_COUNT[page.template] ?? 0;
-        return (
-          <div key={pi} onClick={() => onFocusPage(pi)} style={{ padding: '14px', borderBottom: '1px solid #F8FAFC', background: 'white', cursor: 'default' }}>
-            {/* 페이지 헤더 */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-              <span style={{ fontSize: '10px', fontWeight: 900, letterSpacing: '2px', color: '#4F46E5', textTransform: 'uppercase' }}>
-                Page {pi + 2}
-              </span>
-              <div style={{ display: 'flex', gap: '4px' }}>
-                <button type="button" onClick={() => movePage(pi, 'up')} disabled={pi === 0} style={{ padding: '3px 6px', border: '1px solid #F1F5F9', borderRadius: '5px', background: 'white', cursor: 'pointer', color: '#94A3B8', opacity: pi === 0 ? 0.3 : 1 }}>
-                  <ChevronUp size={11} />
-                </button>
-                <button type="button" onClick={() => movePage(pi, 'down')} disabled={pi === pages.length - 1} style={{ padding: '3px 6px', border: '1px solid #F1F5F9', borderRadius: '5px', background: 'white', cursor: 'pointer', color: '#94A3B8', opacity: pi === pages.length - 1 ? 0.3 : 1 }}>
-                  <ChevronDown size={11} />
-                </button>
-                <button type="button" onClick={() => deletePage(pi)} style={{ padding: '3px 6px', border: '1px solid #FEE2E2', borderRadius: '5px', background: 'white', cursor: 'pointer', color: '#EF4444', display: 'flex', alignItems: 'center' }}>
-                  <Trash2 size={11} />
-                </button>
-              </div>
-            </div>
-
-            {/* 템플릿 선택 — 카테고리별 + Legacy 안내 */}
-            <div style={{ marginBottom: '10px' }}>
-              <label style={labelStyle}>템플릿</label>
-              {LEGACY_TEMPLATES.includes(page.template) && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 8px', marginBottom: '6px', background: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '6px', fontSize: '10px', color: '#92400E' }}>
-                  <AlertCircle size={11} style={{ flexShrink: 0 }} />
-                  <span>현재 <strong>{page.template}</strong> (legacy) — 새 템플릿으로 교체 권장</span>
-                </div>
-              )}
-              {TEMPLATE_CATEGORIES.map(cat => (
-                <div key={cat.key} style={{ marginBottom: '6px' }}>
-                  <p style={{ fontSize: '9px', fontWeight: 900, letterSpacing: '2px', color: '#CBD5E1', textTransform: 'uppercase', margin: '0 0 3px' }}>{cat.label}</p>
-                  <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(cat.templates.length, 3)}, 1fr)`, gap: '4px' }}>
-                    {cat.templates.map(t => (
-                      <button key={t.key} type="button" onClick={() => updatePage(pi, { template: t.key, images: [], image_positions: [] })}
-                        style={{ padding: '5px 4px', borderRadius: '6px', cursor: 'pointer', border: page.template === t.key ? `2px solid ${accentColor}` : '2px solid #F1F5F9', background: 'white', fontSize: '9px', fontWeight: 900, color: page.template === t.key ? accentColor : '#94A3B8', transition: 'all 0.15s' }}>
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* 이미지 슬롯 + 9-point 포지션 */}
-            {photoCount > 0 && (
-              <div style={{ marginBottom: '10px' }}>
-                <label style={labelStyle}>사진 ({(page.images ?? []).filter(Boolean).length}/{photoCount})</label>
-                <div style={{ display: 'grid', gridTemplateColumns: photoCount === 1 ? '1fr' : 'repeat(2, 1fr)', gap: '6px' }}>
-                  {Array.from({ length: photoCount }, (_, si) => {
-                    const src = page.images?.[si] ?? '';
-                    const pos = page.image_positions?.[si] ?? 'center';
-                    const isUp = uploadingSlot?.pageIdx === pi && uploadingSlot?.slotIdx === si;
-                    const POS_LABELS: Record<string, string> = { 'top left': '좌상', 'top': '상', 'top right': '우상', 'left': '좌', 'center': '중', 'right': '우', 'bottom left': '좌하', 'bottom': '하', 'bottom right': '우하' };
-                    const POS_GRID = ['top left', 'top', 'top right', 'left', 'center', 'right', 'bottom left', 'bottom', 'bottom right'];
-                    return (
-                      <div key={si} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <div onClick={() => !isUp && onImageUpload(pi, si)}
-                          style={{ border: '2px dashed #F1F5F9', borderRadius: '6px', overflow: 'hidden', cursor: 'pointer', background: '#F8FAFC', aspectRatio: '4/3', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          {src
-                            // eslint-disable-next-line @next/next/no-img-element
-                            ? <img src={src} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: pos }} />
-                            : <div style={{ color: '#CBD5E1', textAlign: 'center' }}>
-                              {isUp ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <ImageIcon size={14} />}
-                              <p style={{ fontSize: '9px', fontWeight: 700, margin: '2px 0 0' }}>사진 {si + 1}</p>
-                            </div>
-                          }
-                          {src && (
-                            <button type="button" onClick={e => { e.stopPropagation(); const imgs = [...(page.images ?? [])]; imgs[si] = ''; updatePage(pi, { images: imgs }); }}
-                              style={{ position: 'absolute', top: '3px', right: '3px', background: 'rgba(0,0,0,0.5)', border: 'none', borderRadius: '50%', padding: '2px', cursor: 'pointer', color: 'white', display: 'flex' }}>
-                              <X size={10} />
-                            </button>
-                          )}
-                        </div>
-                        {src && (
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '2px' }}>
-                            {POS_GRID.map(p => (
-                              <button key={p} type="button" onClick={() => {
-                                const positions = [...(page.image_positions ?? [])];
-                                positions[si] = p;
-                                updatePage(pi, { image_positions: positions });
-                              }}
-                                style={{ padding: '3px 2px', border: pos === p ? '1.5px solid #4F46E5' : '1px solid #F1F5F9', borderRadius: '4px', background: pos === p ? '#EEF2FF' : 'white', cursor: 'pointer', fontSize: '8px', fontWeight: 700, color: pos === p ? '#4F46E5' : '#CBD5E1', lineHeight: 1 }}>
-                                {POS_LABELS[p]}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 본문 — TipTap (메인 기사와 동일) */}
-            <div style={{ marginBottom: '8px' }}>
-              <label style={labelStyle}>본문</label>
-              <Suspense fallback={<div style={{ ...inputStyle, minHeight: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#CBD5E1' }}><Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} /></div>}>
-                <TipTapEditor content={page.content} onChange={html => updatePage(pi, { content: html })} placeholder="페이지 본문 텍스트..." />
-              </Suspense>
-            </div>
-
-            {/* 사진별 캡션 */}
-            {photoCount > 0 && (
-              <div>
-                <label style={labelStyle}>사진 캡션 (선택)</label>
-                {Array.from({ length: photoCount }, (_, si) => (
-                  <input
-                    key={si}
-                    value={page.captions?.[si] ?? ''}
-                    onChange={e => {
-                      const caps = [...(page.captions ?? [])];
-                      caps[si] = e.target.value;
-                      updatePage(pi, { captions: caps });
-                    }}
-                    placeholder={`사진 ${si + 1} 설명 (선택)`}
-                    style={{ ...inputStyle, marginTop: si > 0 ? '4px' : 0 }}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {/* 하단 버튼 */}
-      <div style={{ padding: '12px 14px', display: 'flex', gap: '8px', background: '#FAFAFA' }}>
-        <button type="button" onClick={addPage}
-          style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '8px 14px', background: 'white', border: '1px dashed #CBD5E1', borderRadius: '10px', fontSize: '11px', fontWeight: 700, color: '#64748B', cursor: 'pointer' }}>
-          <Plus size={11} /> 페이지 추가
-        </button>
-        <button type="button" onClick={onSave} disabled={saving}
-          style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '8px 16px', background: '#4F46E5', color: 'white', border: 'none', borderRadius: '10px', fontSize: '11px', fontWeight: 900, cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.7 : 1 }}>
-          {saving ? <Loader2 size={11} style={{ animation: 'spin 1s linear infinite' }} /> : <Check size={11} />}
-          {saving ? '저장 중...' : '추가 페이지 저장'}
-        </button>
-      </div>
-    </div>
-  );
-}

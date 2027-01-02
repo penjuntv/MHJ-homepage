@@ -1,7 +1,5 @@
 'use client';
 
-import { useState } from 'react';
-import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import type { StyleOverrides } from '@/components/magazine/templates/shared';
 
 interface Props {
@@ -18,9 +16,7 @@ const BG_OPTIONS: { value: string | null; label: string; swatch: string }[] = [
   { value: '#EDE9E3', label: 'Border',  swatch: '#EDE9E3' },
 ];
 
-export default function StyleOverridePanel({ value, onChange, accentColor = '#8A6B4F' }: Props) {
-  const [open, setOpen] = useState(true);
-
+export default function StyleOverridePanel({ value, onChange, accentColor = '#3E5F4A' }: Props) {
   const patch = (p: Partial<StyleOverrides>) => {
     const next = { ...value, ...p };
     // undefined 값을 제거하여 JSON을 깨끗하게 유지
@@ -32,23 +28,12 @@ export default function StyleOverridePanel({ value, onChange, accentColor = '#8A
   const reset = () => onChange({});
 
   const hasOverrides = Object.keys(value).length > 0;
+  const extras = !!(value.bgColor || value.textAlign || value.dropCap || value.divider);
 
   return (
     <div className="sop-root">
-      <button
-        className="sop-toggle"
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-      >
-        <span className="sop-toggle-label">
-          스타일 조정
-          {hasOverrides && <em className="sop-dot" aria-hidden />}
-        </span>
-        {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-      </button>
-
-      {open && (
-        <div className="sop-body">
+      <div className="sop-body">
+          <p className="sop-head"><span>글자와 간격</span>{hasOverrides && <button type="button" onClick={reset} className="sop-reset">모두 처음 값으로</button>}</p>
           <Slider
             label="제목 크기"
             min={24} max={48} step={1} unit="px"
@@ -68,7 +53,7 @@ export default function StyleOverridePanel({ value, onChange, accentColor = '#8A
             accentColor={accentColor}
           />
           <Slider
-            label="줄간격"
+            label="줄 간격"
             min={130} max={180} step={5} unit="%"
             value={value.lineHeight ?? 155}
             defaultActive={value.lineHeight !== undefined}
@@ -77,6 +62,8 @@ export default function StyleOverridePanel({ value, onChange, accentColor = '#8A
             accentColor={accentColor}
           />
 
+        <details className="sop-more">
+          <summary>배경색 · 정렬 · 첫 글자 · 구분선 <span>{extras ? '바꿈' : '처음 값'}</span></summary>
           <FieldRow label="배경색">
             <div className="sop-bg-row">
               {BG_OPTIONS.map((opt) => {
@@ -92,6 +79,8 @@ export default function StyleOverridePanel({ value, onChange, accentColor = '#8A
                       borderWidth: selected ? 2 : 1,
                     }}
                     title={opt.label}
+                    aria-label={`배경 ${opt.label}`}
+                    aria-pressed={selected}
                   >
                     <span
                       className="sop-bg-swatch"
@@ -119,11 +108,11 @@ export default function StyleOverridePanel({ value, onChange, accentColor = '#8A
                     className="sop-align-btn"
                     onClick={() => patch({ textAlign: a === 'left' ? undefined : a })}
                     style={{
-                      background: selected ? accentColor : '#F8FAFC',
+                      background: selected ? accentColor : '#F5F0EB',
                       color: selected ? '#FDFCFA' : '#1A1A1A',
                     }}
                   >
-                    {a === 'left' ? '← Left' : '↔ Center'}
+                    {a === 'left' ? '왼쪽' : '가운데'}
                   </button>
                 );
               })}
@@ -131,14 +120,14 @@ export default function StyleOverridePanel({ value, onChange, accentColor = '#8A
           </FieldRow>
 
           <Toggle
-            label="드롭캡"
+            label="첫 글자 크게"
             value={value.dropCap ?? false}
             onChange={(v) => patch({ dropCap: v ? true : undefined })}
             accentColor={accentColor}
           />
           {value.dropCap && (
             <Slider
-              label="드롭캡 줄 수"
+              label="첫 글자 줄 수"
               min={3} max={5} step={1} unit="줄"
               value={value.dropCapLines ?? 3}
               defaultActive={value.dropCapLines !== undefined}
@@ -166,7 +155,7 @@ export default function StyleOverridePanel({ value, onChange, accentColor = '#8A
                       className="sop-weight-btn"
                       onClick={() => patch({ dividerWeight: w === 0.5 ? undefined : w })}
                       style={{
-                        background: selected ? accentColor : '#F8FAFC',
+                        background: selected ? accentColor : '#F5F0EB',
                         color: selected ? '#FDFCFA' : '#1A1A1A',
                       }}
                     >
@@ -178,11 +167,8 @@ export default function StyleOverridePanel({ value, onChange, accentColor = '#8A
             </FieldRow>
           )}
 
-          <button type="button" onClick={reset} className="sop-reset">
-            <RotateCcw size={12} /> 기본값으로 초기화
-          </button>
-        </div>
-      )}
+        </details>
+      </div>
 
       <style dangerouslySetInnerHTML={{ __html: SOP_CSS }} />
     </div>
@@ -216,7 +202,7 @@ function Slider({
     <div className="sop-row">
       <label className="sop-label">
         {label}
-        <span className="sop-value" style={{ color: defaultActive ? accentColor : '#9B9590' }}>
+        <span className="sop-value" style={{ color: defaultActive ? accentColor : '#666C77' }}>
           {value}
           {unit}
           {defaultActive && (
@@ -233,6 +219,7 @@ function Slider({
         step={step}
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
+        aria-label={label}
         className="sop-range"
         style={{ accentColor }}
       />
@@ -257,6 +244,7 @@ function Toggle({ label, value, onChange, accentColor }: {
           background: value ? accentColor : '#E5E7EB',
         }}
         aria-pressed={value}
+        aria-label={label}
       >
         <span
           className="sop-toggle-thumb"
@@ -268,159 +256,30 @@ function Toggle({ label, value, onChange, accentColor }: {
 }
 
 const SOP_CSS = `
-.sop-root {
-  background: #FAF8F5;
-  border: 1px solid #EDE9E3;
-  border-radius: 10px;
-  margin: 16px 0;
-  overflow: hidden;
+.sop-root { font-size: 13px; color: #1A1A1A; }
+.sop-body { display: flex; flex-direction: column; border-top: 1px solid #F3EEE8; }
+.sop-body > .sop-row, .sop-head { padding-inline: 20px; }
+.sop-head { display: flex; justify-content: space-between; margin: 0; padding-block: 12px 4px; color: #666C77; }
+.sop-row { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 36px; }
+.sop-label { display: flex; justify-content: space-between; gap: 8px; }
+.sop-value { display: inline-flex; align-items: center; gap: 4px; }
+.sop-clear { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: #666C77; }
+.sop-range { width: 100%; height: 24px; cursor: pointer; }
+.sop-more { margin-top: 8px; border-top: 1px solid #F3EEE8; }
+.sop-more > summary { display: flex; justify-content: space-between; padding: 12px 20px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.sop-more > summary span { font-size: 13px; font-weight: 400; color: #666C77; }
+.sop-more > .sop-row { padding-inline: 20px; }
+.sop-more[open] { padding-bottom: 12px; }
+.sop-row-body, .sop-bg-row, .sop-align-row, .sop-weight-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.sop-bg-btn { width: 32px; height: 32px; padding: 2px; border: 1px solid #E9E3DB; border-radius: 50%; background: #fff; }
+.sop-bg-swatch { display: block; width: 100%; height: 100%; border-radius: 50%; border: 1px solid rgba(0,0,0,0.05); }
+.sop-align-btn, .sop-weight-btn { min-height: 32px; padding: 0 14px; border: 0; border-radius: 6px; }
+.sop-toggle-switch { position: relative; width: 40px; height: 22px; padding: 0; border: 0; border-radius: 11px; }
+.sop-toggle-thumb { position: absolute; top: 2px; left: 0; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform 0.2s ease; }
+.sop-reset { padding: 0; border: 0; background: none; color: #3E5F4A; font-weight: 600 !important; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 767px) {
+  .sop-row { min-height: 44px; }
+  .sop-clear, .sop-bg-btn { width: 44px; height: 44px; }
+  .sop-align-btn, .sop-weight-btn { min-height: 44px; }
 }
-.sop-toggle {
-  width: 100%;
-  padding: 12px 16px;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-family: "Inter", sans-serif;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  color: #1A1A1A;
-}
-.sop-toggle-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.sop-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  background: #8A6B4F;
-  border-radius: 50%;
-}
-.sop-body {
-  padding: 12px 16px 16px;
-  border-top: 1px solid #EDE9E3;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.sop-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.sop-label {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-family: "Inter", sans-serif;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: #1A1A1A;
-}
-.sop-value {
-  font-family: "Inter", sans-serif;
-  font-size: 11px;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.sop-clear {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #EDE9E3;
-  color: #9B9590;
-  border: none;
-  cursor: pointer;
-  font-size: 10px;
-  line-height: 14px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.sop-clear:hover { background: #D4CEC4; color: #1A1A1A; }
-.sop-range {
-  width: 100%;
-  height: 4px;
-  cursor: pointer;
-}
-.sop-bg-row, .sop-align-row, .sop-weight-row {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.sop-bg-btn {
-  width: 32px;
-  height: 32px;
-  border: 1px solid #E5E7EB;
-  border-radius: 50%;
-  padding: 2px;
-  cursor: pointer;
-  background: #FFFFFF;
-}
-.sop-bg-swatch {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  border: 1px solid rgba(0,0,0,0.05);
-}
-.sop-align-btn, .sop-weight-btn {
-  padding: 6px 14px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  cursor: pointer;
-  font-family: "Inter", sans-serif;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-}
-.sop-toggle-switch {
-  position: relative;
-  width: 40px;
-  height: 22px;
-  border-radius: 11px;
-  border: none;
-  cursor: pointer;
-  transition: background 0.2s ease;
-  padding: 0;
-}
-.sop-toggle-thumb {
-  position: absolute;
-  top: 2px;
-  left: 0;
-  width: 18px;
-  height: 18px;
-  background: #FDFCFA;
-  border-radius: 50%;
-  transition: transform 0.2s ease;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-}
-.sop-reset {
-  align-self: flex-start;
-  background: none;
-  border: none;
-  color: #9B9590;
-  font-family: "Inter", sans-serif;
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 0;
-  margin-top: 4px;
-}
-.sop-reset:hover { color: #8A6B4F; }
-.sop-row-body { display: flex; }
 `;
