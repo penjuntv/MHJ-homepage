@@ -76,7 +76,7 @@ export function splitDaily(rows: DailyRow[], days: number, today: string, withPr
 
 /** 눈금 3칸이 모두 정수가 되는 축 최댓값. */
 export function niceMax(v: number): number {
-  const steps = [1, 2, 5, 10, 20, 50];
+  const steps = [1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 40, 50];
   for (let p = 1; ; p *= 100) for (const s of steps) if (s * p * 3 >= v) return s * p * 3;
 }
 
@@ -101,4 +101,61 @@ export function buildTodos(input: {
   const next = input.magazines.filter((m) => !m.published && m.id > latest).map((m) => m.id).sort();
   if (next.length) todos.push({ key: 'magazines', text: `비공개 매거진 ${next.join(', ')}`, href: '/mhj-desk/magazines', action: '매거진 열기' });
   return todos;
+}
+
+// ── 트래픽 화면(app/mhj-desk/insights/page.tsx) ──
+
+const SOURCE_LABELS = new Map(Object.entries({
+  direct: '직접 · 경로 불명', newsletter: '뉴스레터',
+  google: 'Google', naver: '네이버', bing: 'Bing', daum: '다음', duckduckgo: 'DuckDuckGo', yahoo: 'Yahoo',
+  ecosia: 'Ecosia', baidu: 'Baidu', yandex: 'Yandex', brave: 'Brave',
+  facebook: 'Facebook', instagram: 'Instagram', threads: 'Threads', x: 'X(트위터)', youtube: 'YouTube',
+  kakaotalk: '카카오톡', pinterest: 'Pinterest', linkedin: 'LinkedIn', reddit: 'Reddit', tiktok: 'TikTok',
+  band: '밴드', naverblog: '네이버 블로그',
+  chatgpt: 'ChatGPT', perplexity: 'Perplexity', copilot: 'Copilot', gemini: 'Gemini', claude: 'Claude',
+}));
+
+/** 이번 기간 합과 이전 기간 합(= 두 배 기간 − 이번). both 가 null 이면 비교하지 않는다. */
+export function totalOf<T>(current: T[], both: T[] | null, pick: (row: T) => number | string): Compared {
+  const sum = (rows: T[]) => rows.reduce((a, r) => a + Number(pick(r)), 0);
+  const now = sum(current);
+  return { current: now, previous: both ? Math.max(0, sum(both) - now) : null };
+}
+
+/** 유입원 하나하나(Google·Bing …). 묶음은 groupSources 를 쓴다. */
+export function listSources(current: SourceRow[], both: SourceRow[] | null): SourceGroup[] {
+  const outside = (rows: SourceRow[]) => rows.filter((r) => r.medium !== 'internal');
+  const cur = outside(current);
+  const all = both ? outside(both) : null;
+  return [...new Set([...cur, ...(all ?? [])].map((r) => r.source))]
+    .map((key) => ({
+      key,
+      label: SOURCE_LABELS.get(key) ?? key,
+      ...totalOf(cur.filter((r) => r.source === key), all && all.filter((r) => r.source === key), (r) => r.sessions),
+    }))
+    .filter((r) => r.current > 0 || (r.previous ?? 0) > 0)
+    .sort((a, b) => b.current - a.current || (b.previous ?? 0) - (a.previous ?? 0));
+}
+
+/** 글 표에 나오는 글(slugs)의 주소만 뺀다. 카테고리·태그 목록과 지워진 글 주소는 글 표에 없으므로 남긴다. */
+export function otherPages<T extends { path: string }>(rows: T[], slugs: string[]): T[] {
+  const posts = new Set(slugs.map((slug) => `/blog/${slug}`));
+  return rows.filter((r) => !posts.has(r.path));
+}
+
+/** path 는 공개 API(/api/track)가 받은 값이라 누구나 꾸밀 수 있다. 브라우저가 사이트 안으로 풀이하는 값만 링크로 만든다. */
+export function isSitePath(path: string): boolean {
+  const base = 'https://site.invalid';
+  try {
+    return path.startsWith('/') && new URL(path, base).origin === base;
+  } catch {
+    return false;
+  }
+}
+
+export function formatDuration(ms: number | string | null): string {
+  const sec = Math.round(Number(ms ?? 0) / 1000);
+  if (Number(ms ?? 0) < 1000) return '—';
+  if (sec < 60) return `${sec}초`;
+  return sec % 60 ? `${Math.floor(sec / 60)}분 ${sec % 60}초` : `${sec / 60}분`;
 }

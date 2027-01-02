@@ -2,9 +2,39 @@
 // 관리자 대시보드 계산 규칙 (2027-01-02) — lib/desk-dashboard.ts
 //   node --experimental-strip-types scripts/qa/test-desk-dashboard.mjs
 import assert from 'node:assert/strict';
-import { groupSources, splitDaily, hasPreviousPeriod, buildTodos, niceMax, nzToday } from '../../lib/desk-dashboard.ts';
+import { groupSources, splitDaily, hasPreviousPeriod, buildTodos, niceMax, nzToday, listSources, totalOf, otherPages, formatDuration, isSitePath } from '../../lib/desk-dashboard.ts';
 
 const tests = {
+  '유입원 목록: 같은 곳은 합치고 내부 이동은 뺀다 · 사라진 곳도 이전 값과 함께 남는다'() {
+    const cur = [
+      { source: 'google', medium: 'organic', sessions: 47 }, { source: 'newsletter', medium: 'email', sessions: 20 },
+      { source: 'newsletter', medium: 'referral', sessions: 1 }, { source: 'internal', medium: 'internal', sessions: 1 },
+    ];
+    const both = [
+      { source: 'google', medium: 'organic', sessions: 84 }, { source: 'newsletter', medium: 'email', sessions: 41 },
+      { source: 'instagram', medium: 'social', sessions: 6 },
+    ];
+    assert.deepEqual(listSources(cur, both).map(x => [x.key, x.label, x.current, x.previous]),
+      [['google', 'Google', 47, 37], ['newsletter', '뉴스레터', 21, 20], ['instagram', 'Instagram', 0, 6]]);
+    assert.deepEqual(listSources([{ source: 'vercel.com', medium: 'referral', sessions: '2' }], null).map(x => [x.label, x.current, x.previous]), [['vercel.com', 2, null]]);
+    assert.equal(listSources([{ source: 'constructor', medium: 'referral', sessions: 1 }], null)[0].label, 'constructor');
+  },
+  '합계 비교: 이전 = 두 배 기간 − 이번, 기록 없으면 null, 음수 없음'() {
+    assert.deepEqual(totalOf([{ n: 3 }, { n: '4' }], [{ n: 10 }], r => r.n), { current: 7, previous: 3 });
+    assert.deepEqual(totalOf([{ n: 3 }], null, r => r.n), { current: 3, previous: null });
+    assert.deepEqual(totalOf([{ n: 3 }], [{ n: 2 }], r => r.n), { current: 3, previous: 0 });
+  },
+  '글 말고 다른 페이지: 글 표에 나오는 글만 뺀다 · 카테고리·태그·지워진 글은 남는다'() {
+    const rows = ['/', '/blog/a-post', '/blog', '/blog/tag/x', '/blog/category/home-learning', '/blog/deleted', '/about'].map(path => ({ path }));
+    assert.deepEqual(otherPages(rows, ['a-post', 'tag']).map(r => r.path), ['/', '/blog', '/blog/tag/x', '/blog/category/home-learning', '/blog/deleted', '/about']);
+  },
+  '사이트 안 경로만 링크로 만든다 (path 는 공개 API 가 받은 값이다)'() {
+    for (const ok of ['/', '/about', '/blog/tag/x?a=1']) assert.ok(isSitePath(ok), ok);
+    for (const bad of ['//evil.example', '/\\evil.example', '/\t/evil.example', 'javascript:alert(1)', 'https://evil.example', 'about', '']) assert.ok(!isSitePath(bad), JSON.stringify(bad));
+  },
+  '체류 시간: 기록이 없으면 대시'() {
+    assert.deepEqual([null, 0, 900, 32399, 60000, 80586, 119700].map(formatDuration), ['—', '—', '—', '32초', '1분', '1분 21초', '2분']);
+  },
   '이전 기간 = 두 배 기간 − 이번 기간, 같은 묶음끼리 합친다'() {
     const cur = [
       { source: 'direct', medium: 'direct', sessions: 303 }, { source: 'google', medium: 'organic', sessions: 47 },
@@ -62,6 +92,7 @@ const tests = {
   '축 최댓값은 정수 눈금 3칸으로 나뉜다'() {
     for (const v of [0, 1, 4, 23, 55, 60, 61, 999]) { const m = niceMax(v); assert.ok(m >= v && m > 0 && Number.isInteger(m / 3), `${v}→${m}`); }
     assert.equal(niceMax(55), 60);
+    for (const v of [7, 16, 65, 130, 310, 1600]) assert.ok(niceMax(v) <= v * 2, `${v}→${niceMax(v)} 선이 바닥에 깔린다`);
   },
   '오늘은 오클랜드 기준'() { assert.equal(nzToday(new Date('2027-01-01T12:00:00Z')), '2027-01-02'); },
 };

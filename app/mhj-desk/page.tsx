@@ -8,9 +8,8 @@ import {
   type Compared, type DailyRow, type DayPoint, type Period, type SourceGroup, type SourceRow, type Todo,
 } from '@/lib/desk-dashboard';
 import VisitsChart, { monthDay } from './_components/VisitsChart';
+import { PeriodSwitch, num, previousText } from './_components/PeriodParts';
 import s from './desk.module.css';
-
-const PERIODS: Period[] = [7, 30, 90];
 
 interface TopPost { slug: string; title: string; views: number; id: number | null }
 interface RecentPost { id: number; title: string; date: string; created_at: string; published: boolean; publish_at: string | null }
@@ -105,8 +104,6 @@ async function loadDesk(): Promise<{ data: DeskData; failed: boolean }> {
   };
 }
 
-const num = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString('ko-KR'));
-
 /** blogs.date 는 '2027.01.01.' 꼴의 글자다. */
 function postDate(p: RecentPost): string {
   const m = p.date.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
@@ -144,8 +141,7 @@ export default function AdminDashboard() {
   // 기간을 바꾸는 동안 앞 기간 숫자를 흐리게 남겨 둔다. 글자(이전 30일)는 그 숫자의 기간을 따른다.
   const stale = !!period && period.days !== days;
   const shown = period?.days ?? days;
-  const before = (c: Compared | null | undefined) =>
-    !c ? '—' : c.previous === null ? '비교할 이전 기록 없음' : `이전 ${shown}일 ${num(c.previous)}`;
+  const before = (c: Compared | null | undefined) => previousText(c, shown);
   const maxSource = Math.max(1, ...(period?.sources ?? []).map((r) => r.current));
   const fallback = (loaded: boolean, empty: string) => (loaded ? empty : failed ? '불러오지 못했습니다' : '불러오는 중');
   const dim = stale ? ` ${s.stale}` : '';
@@ -154,11 +150,7 @@ export default function AdminDashboard() {
     <div className={s.page}>
       <header className={s.header}>
         <h1>대시보드</h1>
-        <div className={s.periods} role="group" aria-label="기간">
-          {PERIODS.map((d) => (
-            <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{d}일</button>
-          ))}
-        </div>
+        <PeriodSwitch days={days} onChange={setDays} />
         <Link href="/mhj-desk/blogs/new" className={s.primary}>새 저널 쓰기</Link>
       </header>
 
