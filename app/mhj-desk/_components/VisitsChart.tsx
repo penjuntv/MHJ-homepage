@@ -12,8 +12,8 @@ export function monthDay(day: string): string {
   return `${Number(m)}월 ${Number(d)}일`;
 }
 
-/** 일별 방문 — 이번 기간(실선)과 이전 기간(점선). 가리키거나 좌우 화살표로 하루씩 읽는다. */
-export default function VisitsChart({ points }: { points: DayPoint[] }) {
+/** 일별 추이(방문 또는 페이지뷰) — 이번 기간(실선)과 이전 기간(점선). 가리키거나 좌우 화살표로 하루씩 읽는다. */
+export default function VisitsChart({ points, unit = '방문' }: { points: DayPoint[]; unit?: string }) {
   const [at, setAt] = useState<number | null>(null);
   const last = points.length - 1;
   const max = niceMax(Math.max(...points.map((p) => Math.max(p.current, p.previous ?? 0))));
@@ -22,7 +22,7 @@ export default function VisitsChart({ points }: { points: DayPoint[] }) {
   const hasBefore = points[0].previous !== null;
   const name = (i: number) => (i === last ? '오늘' : monthDay(points[i].day));
   const read = (i: number) =>
-    `${name(i)} 방문 ${points[i].current}${points[i].previous === null ? '' : `, 이전 ${monthDay(points[i].previousDay)} ${points[i].previous}`}`;
+    `${name(i)} ${unit} ${points[i].current}${points[i].previous === null ? '' : `, 이전 ${monthDay(points[i].previousDay)} ${points[i].previous}`}`;
 
   // 기간을 줄이면 가리키던 날이 범위를 벗어날 수 있다
   const i = at === null ? null : Math.min(at, last);
@@ -33,7 +33,7 @@ export default function VisitsChart({ points }: { points: DayPoint[] }) {
         className={s.plot}
         role="slider"
         tabIndex={0}
-        aria-label="일별 방문"
+        aria-label={`일별 ${unit}`}
         aria-valuemin={0}
         aria-valuemax={last}
         aria-valuenow={i ?? last}
