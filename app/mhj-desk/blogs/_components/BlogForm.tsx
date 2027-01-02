@@ -296,36 +296,55 @@ export default function BlogForm({ initial }: Props) {
     stateRef.current = { form, tags, scheduleMode, scheduleAt, coverCaption, faq, relatedSlugs, categoryChosen };
   }, [form, tags, scheduleMode, scheduleAt, coverCaption, faq, relatedSlugs, categoryChosen]);
 
+  /** 열었을 때의 내용. 이것과 달라졌을 때만 임시저장한다 — 열어만 본 글이 "임시저장된 글" 로 뜨지 않게. */
+  const [openedAs] = useState(() => JSON.stringify(stateRef.current));
+  /** 복원하면 올린다. TipTap 은 처음 받은 content 만 읽으므로, 편집기를 새로 띄워야 복원한 본문이 보인다. */
+  const [editorKey, setEditorKey] = useState(0);
+
   // 마운트 시 임시저장 확인
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(draftKey);
-      if (saved) setShowRestoreBanner(true);
+      if (!saved) return;
+      if (saved === openedAs) sessionStorage.removeItem(draftKey);
+      else setShowRestoreBanner(true);
     } catch { /* sessionStorage 접근 불가 환경 무시 */ }
   }, []); // eslint-disable-line
 
-  // 30초마다 자동저장
+  /** 저장을 마치고 목록으로 넘어가는 사이에 자동저장이 돌아 초안이 되살아나지 않게 한다. */
+  const savedRef = useRef(false);
+
+  /** 임시저장. 저장했으면 true. */
+  function saveDraft(): boolean {
+    if (savedRef.current) return false;
+    try {
+      let serialized = JSON.stringify(stateRef.current);
+      if (serialized === openedAs) {
+        sessionStorage.removeItem(draftKey);
+        return false;
+      }
+      if (serialized.length > 3_000_000) {
+        // 3MB 초과 시 본문만 뺀다. 빈 문자열로 넣으면 복원할 때 지금 본문을 지운다.
+        serialized = JSON.stringify({ ...stateRef.current, form: { ...stateRef.current.form, content: undefined } });
+      }
+      sessionStorage.setItem(draftKey, serialized);
+      return true;
+    } catch { return false; /* sessionStorage 접근 불가 환경 무시 */ }
+  }
+
+  // 30초마다 자동저장. 복원할지 고르기 전에는 멈춘다 — 먼저 돌면 남아 있던 초안을 덮어쓴다.
   useEffect(() => {
+    if (showRestoreBanner) return;
     const id = setInterval(() => {
-      try {
-        const { form: f, tags: t, scheduleMode: sm, scheduleAt: sa, coverCaption: cc, faq: fq, relatedSlugs: rs, categoryChosen: ch } = stateRef.current;
-        // content가 매우 클 경우 content_backup을 제외한 슬림 버전으로 저장 시도
-        const rest = { tags: t, scheduleMode: sm, scheduleAt: sa, coverCaption: cc, faq: fq, relatedSlugs: rs, categoryChosen: ch };
-        let serialized = JSON.stringify({ form: f, ...rest });
-        if (serialized.length > 3_000_000) {
-          // 3MB 초과 시 content만 제외하고 저장 (Supabase에 직접 저장된 본문은 안전)
-          serialized = JSON.stringify({ form: { ...f, content: '' }, ...rest });
-        }
-        sessionStorage.setItem(draftKey, serialized);
-        const now = new Date();
-        const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        setAutoSaveLabel(`임시저장됨 ${hm}`);
-        if (autoSaveLabelTimer.current) clearTimeout(autoSaveLabelTimer.current);
-        autoSaveLabelTimer.current = setTimeout(() => setAutoSaveLabel(''), 1000);
-      } catch { /* sessionStorage 접근 불가 환경 무시 */ }
+      if (!saveDraft()) return;
+      const now = new Date();
+      const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      setAutoSaveLabel(`임시저장됨 ${hm}`);
+      if (autoSaveLabelTimer.current) clearTimeout(autoSaveLabelTimer.current);
+      autoSaveLabelTimer.current = setTimeout(() => setAutoSaveLabel(''), 1000);
     }, 30_000);
     return () => clearInterval(id);
-  }, [draftKey]); // eslint-disable-line
+  }, [draftKey, showRestoreBanner]); // eslint-disable-line
 
   function restoreDraft() {
     try {
@@ -345,6 +364,7 @@ export default function BlogForm({ initial }: Props) {
       // 손상된 초안(형태가 다른 원소)이 그대로 들어오면 저장 시 던진다 — 렌더러와 같은 필터로 거른다.
       if (Array.isArray(fq)) setFaq(sanitizeFaq(fq));
       if (Array.isArray(rs)) setRelatedSlugs(rs);
+      setEditorKey(k => k + 1);
       setShowRestoreBanner(false);
       toast.success('임시저장된 글을 복원했습니다.');
     } catch {
@@ -429,6 +449,17 @@ export default function BlogForm({ initial }: Props) {
       e.preventDefault();
       addTag(tagInput);
     }
+  }
+
+  /** 저장 실패 — 쓰던 내용을 곧바로 임시저장하고 화면에 그대로 둔다. */
+  function failSave(e: { code?: string; message: string } | null) {
+    saveDraft();
+    // 42501 = 권한 없음(RLS). e 가 없으면 고친 행이 0개다.
+    setError(!e || e.code === '42501'
+      ? '저장되지 않았습니다. 로그인이 풀렸거나 글이 이미 지워졌을 수 있습니다. 쓰던 내용은 이 화면에 그대로 있으니, 새 탭에서 로그인한 뒤 다시 저장해 주세요.'
+      : `저장되지 않았습니다. 쓰던 내용은 이 화면에 그대로 있습니다. (${e.message})`);
+    toast.error('저장되지 않았습니다.');
+    setSaving(false);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -522,12 +553,13 @@ export default function BlogForm({ initial }: Props) {
 
     let blogId: number | undefined;
     if (isEdit) {
-      const { error: e } = await supabase.from('blogs').update(payload).eq('id', initial.id);
-      if (e) { setError(e.message); setSaving(false); return; }
+      // 권한이 없으면(로그인 풀림 등) DB 는 오류 없이 0행을 고친다 — 고친 행을 돌려받아 확인한다.
+      const { data, error: e } = await supabase.from('blogs').update(payload).eq('id', initial.id).select('id');
+      if (e || !data?.length) { failSave(e); return; }
       blogId = initial.id;
     } else {
       const { data, error: e } = await supabase.from('blogs').insert(payload).select('id').single();
-      if (e) { setError(e.message); setSaving(false); return; }
+      if (e) { failSave(e); return; }
       blogId = data?.id;
     }
 
@@ -580,6 +612,7 @@ export default function BlogForm({ initial }: Props) {
     } catch { /* revalidation 실패해도 저장은 성공 */ }
 
     // 임시저장 삭제 + 토스트
+    savedRef.current = true;
     try { sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
     toast.success(shouldPublish ? '글이 발행되었습니다.' : '글이 저장되었습니다.');
     router.push('/mhj-desk/blogs');
@@ -609,14 +642,17 @@ export default function BlogForm({ initial }: Props) {
         </p>
       </div>
 
-      {/* ── 임시저장 복원 배너 ── */}
+      {/* ── 임시저장 복원 배너 ── 고를 때까지 폼이 잠기므로 화면에 고정한다.
+          새로고침하면 브라우저가 이전 스크롤 위치로 돌아가 맨 위의 안내는 안 보인다. */}
       {showRestoreBanner && (
-        <div style={{
-          marginBottom: 28, padding: '16px 24px', background: '#FEF3C7', borderRadius: 16,
-          border: '1px solid #FDE68A', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+        <div role="alert" style={{
+          position: 'fixed', top: 72, left: 0, right: 0, margin: '0 auto', zIndex: 45,
+          width: 'min(560px, calc(100% - 32px))', boxSizing: 'border-box',
+          padding: '16px 20px', background: '#FEF3C7', borderRadius: 12,
+          border: '1px solid #FDE68A', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
         }}>
           <p style={{ fontSize: 13, fontWeight: 700, color: '#92400E', margin: 0 }}>
-            임시저장된 글이 있습니다. 복원하시겠습니까?
+            임시저장된 글이 있습니다. 복원할지 버릴지 먼저 골라 주세요.
           </p>
           <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
             <button
@@ -626,12 +662,12 @@ export default function BlogForm({ initial }: Props) {
             <button
               type="button" onClick={dismissDraft}
               style={{ padding: '8px 18px', borderRadius: 999, background: 'white', color: '#92400E', border: '1px solid #FDE68A', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-            >무시</button>
+            >버리기</button>
           </div>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      <form onSubmit={handleSubmit} inert={showRestoreBanner} style={{ display: 'flex', flexDirection: 'column', gap: '24px', opacity: showRestoreBanner ? 0.5 : 1 }}>
 
         {/* 카테고리 */}
         <div ref={categoryRef}>
@@ -798,6 +834,7 @@ export default function BlogForm({ initial }: Props) {
             </div>
           }>
             <TipTapEditor
+              key={editorKey}
               content={form.content}
               onChange={(html) => set('content', html)}
               placeholder="글 내용을 입력하세요..."
