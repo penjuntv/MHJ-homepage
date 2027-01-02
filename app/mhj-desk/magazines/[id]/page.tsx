@@ -25,6 +25,7 @@ import DownloadBtn from '@/components/DownloadBtn';
 import type { ArticlePreviewData, StyleOverrides } from '@/components/magazine/templates/shared';
 import { TEMPLATE_PHOTO_COUNT } from '@/components/magazine/templates/shared';
 import StyleOverridePanel from '@/components/admin/StyleOverridePanel';
+import { replaceArticlePages } from '@/lib/magazine-pages';
 import { measureMagazineClip, stripTrailingEmptyBlocks } from '@/lib/magazine-clip.mjs';
 import PngSection from './png-section';
 
@@ -105,6 +106,11 @@ const TEMPLATE_CATEGORIES: { key: string; label: string; templates: TemplateMeta
 const TEMPLATE_META: TemplateMeta[] = TEMPLATE_CATEGORIES.flatMap(c => c.templates);
 
 const EDITOR_OPTIONS = ['PeNnY', 'Yussi', 'Min', 'Hyun', 'Jin'];
+
+/** 저장 안 한 내용이 있는지 비교할 때 쓰는 값 — 순서는 ↑↓ 버튼이 따로 저장하므로 뺀다. */
+const formKey = (f: ArticleInput) => JSON.stringify({ ...f, sort_order: 0 });
+/** RLS 로 거부된 update 는 에러 없이 0행이다 — .select('id') 로 확인하고 이 문구를 쓴다. */
+const NOT_SAVED = '저장되지 않았습니다. 로그인이 풀렸거나 이미 지워졌을 수 있습니다. 쓰던 내용은 이 화면에 그대로 있으니, 새 탭에서 로그인한 뒤 다시 저장해 주세요.';
 
 /* 기사 개별 페이지(/magazine/[id]/[slug]) 주소. 2026-04~08 호 기사 17편이 slug 없이 발행돼 개별 페이지·색인이
    없었다(2026-09-28 DB 백필). 규칙은 기존 slug 와 같다("Mum's Note" → mum-s-note). 같은 호 안에서 겹치면 -2, -3. */
@@ -209,6 +215,7 @@ export default function MagazineDetailPage() {
   const [articles, setArticles] = useState<Article[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
+  const [toastFailed, setToastFailed] = useState(false);
 
   /* ─── 탭 ─── */
   const [tab, setTab] = useState<TabKey>('cover');
@@ -241,6 +248,11 @@ export default function MagazineDetailPage() {
   /* ─── 추가 페이지 (article_pages) ─── */
   const [articlePages, setArticlePages] = useState<ArticlePage[]>([]);
   const [savingPages, setSavingPages] = useState(false);
+  /* 불러오기가 끝나기 전이나 실패한 상태에서 저장하면 "0장"으로 덮어써 전부 지워진다 — ready 일 때만 저장한다. */
+  const [pagesState, setPagesState] = useState<'loading' | 'ready' | 'error'>('ready');
+  /* 마지막으로 저장된 모습 — 지금과 다르면 저장 안 한 내용이 있는 것 */
+  const savedForm = useRef('');
+  const savedPages = useRef('[]');
   const [uploadingPageSlot, setUploadingPageSlot] = useState<{ pageIdx: number; slotIdx: number } | null>(null);
   const [focusedPageIdx, setFocusedPageIdx] = useState<number | null>(null); // null=Page1, 0+=추가페이지
 
@@ -347,32 +359,96 @@ export default function MagazineDetailPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   /* ─── 추가 페이지 로드 ─── */
+  const pagesRequest = useRef(0);
   const fetchArticlePages = useCallback(async (artId: number) => {
-    const { data } = await supabase
+    const request = ++pagesRequest.current;
+    setPagesState('loading');
+    setArticlePages([]);
+    savedPages.current = '[]';
+    const { data, error } = await supabase
       .from('article_pages')
       .select('*')
       .eq('article_id', artId)
       .order('page_number', { ascending: true });
-    setArticlePages((data ?? []) as ArticlePage[]);
+    if (request !== pagesRequest.current) return; // 그사이 다른 기사로 옮겼다
+    if (error) { setPagesState('error'); return; }
+    const pages = (data ?? []) as ArticlePage[];
+    savedPages.current = JSON.stringify(pages);
+    setArticlePages(pages);
+    setPagesState('ready');
   }, []);
 
   useEffect(() => {
     if (selectedArtId && !inlineIsNew) {
       fetchArticlePages(selectedArtId);
     } else {
+      pagesRequest.current++;
+      savedPages.current = '[]';
       setArticlePages([]);
+      setPagesState('ready');
     }
   }, [selectedArtId, inlineIsNew, fetchArticlePages]);
 
+  /* ─── 저장 안 한 내용 지키기 ─── */
+  const articleDirty = !!inlineForm && formKey(inlineForm) !== savedForm.current;
+  const pagesDirty = !!inlineForm && pagesState === 'ready' && JSON.stringify(articlePages) !== savedPages.current;
+  const uploading = uploadingContent || uploadingSlotIdx !== null || uploadingPageSlot !== null;
+  const unsaved = [articleDirty && '기사', pagesDirty && '추가 페이지', uploading && '올리는 중인 사진·파일'].filter(Boolean).join(', ');
+
+  /** 고치던 기사를 떠나도 되는지 — 저장·올리는 중에는 막고, 저장 안 한 내용이 있으면 묻는다.
+      올리기가 끝나면 그때 열려 있는 폼에 주소를 넣으므로, 중간에 옮기면 사진이 다른 기사에 들어간다. */
+  function canLeaveArticle(): boolean {
+    if (savingArticle || savingPages) { showError('저장하는 중입니다. 끝난 뒤에 옮겨 주세요.'); return false; }
+    if (uploading) { showError('사진이나 파일을 올리는 중입니다. 끝난 뒤에 옮겨 주세요.'); return false; }
+    return !unsaved || window.confirm(`아직 저장하지 않은 내용이 있습니다: ${unsaved}\n버리고 옮길까요?`);
+  }
+
+  /* 메뉴 이동과 탭 닫기 */
+  useEffect(() => {
+    if (!unsaved) return;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    const onClick = (e: MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as HTMLElement).closest?.('a[href]');
+      if (!a || a.getAttribute('target') === '_blank' || a.hasAttribute('download') || a.closest('.ProseMirror, .mag-page-root')) return;
+      if (window.confirm(`아직 저장하지 않은 내용이 있습니다: ${unsaved}\n버리고 나갈까요?`)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('click', onClick, true);
+    };
+  }, [unsaved]);
+
   /* ─── 토스트 ─── */
-  function showToast(msg: string, durationMs: number = 3000) { setToast(msg); setTimeout(() => setToast(''), durationMs); }
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function showToast(msg: string, durationMs: number = 3000, failed = false) {
+    clearTimeout(toastTimer.current);
+    setToast(msg); setToastFailed(failed);
+    toastTimer.current = setTimeout(() => setToast(''), durationMs);
+  }
+  const showError = (msg: string) => showToast(msg, 8000, true);
+
+  /** 공개 지면에 반영을 요청하고 결과를 알린다. */
+  async function revalidateAndToast(done: string) {
+    const ok = await fetch('/api/revalidate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: ['/magazine', `/magazine/${id}`, '/'], derived: true }),
+    }).then(res => res.ok, () => false);
+    if (ok) showToast(done);
+    else showError(`${done} 다만 사이트에 바로 반영되지 않았습니다. 잠시 뒤 다시 저장해 주세요.`);
+  }
 
   /* ─── 이슈 정보 저장 ─── */
   async function saveMagazine() {
     if (!magazine) return;
     if (!magForm.issue_number.trim()) { showToast('이슈 번호를 입력해주세요.'); return; }
     setSavingMag(true);
-    const { error } = await supabase.from('magazines').update({
+    const { data, error } = await supabase.from('magazines').update({
       title: magForm.title, editor: magForm.editor, year: magForm.year,
       month_name: magForm.month_name, pdf_url: magForm.pdf_url || null,
       image_url: magForm.image_url || null, color_theme: magForm.color_theme,
@@ -383,8 +459,9 @@ export default function MagazineDetailPage() {
       cover_filter: magForm.cover_filter,
       cover_copy: magForm.cover_copy, cover_images: magForm.cover_images,
       issue_number: magForm.issue_number,
-    }).eq('id', magazine.id);
-    if (error) { showToast('저장 실패: ' + error.message); }
+    }).eq('id', magazine.id).select('id');
+    if (error) { showError('저장 실패: ' + error.message); }
+    else if (!data?.length) { showError(NOT_SAVED); }
     else {
       showToast('표지 정보가 저장되었습니다.');
       await fetchData();
@@ -512,10 +589,9 @@ export default function MagazineDetailPage() {
       const newSlug = !current?.slug && formPayload.article_status === 'published'
         ? articleSlugFor(formPayload.title, articles, selectedArtId) : null;
       const updatePayload = newSlug ? { ...formPayload, slug: newSlug } : formPayload;
-      const { error } = await supabase.from('articles').update(updatePayload).eq('id', selectedArtId);
-      if (error) { setFormError(error.message); setSavingArticle(false); return; }
+      const { data, error } = await supabase.from('articles').update(updatePayload).eq('id', selectedArtId).select('id');
+      if (error || !data?.length) { setFormError(error?.message ?? NOT_SAVED); setSavingArticle(false); return; }
       setArticles(prev => prev.map(a => a.id === selectedArtId ? ({ ...a, ...updatePayload } as Article) : a));
-      showToast('기사가 저장되었습니다.');
     } else {
       /* 새 기사는 저장 시점의 최댓값 + 1 — 폼을 연 사이 순서가 바뀌어도 겹치지 않게 */
       const insertOrder = articles.length > 0 ? Math.max(...articles.map(a => a.sort_order ?? 0)) + 1 : 1;
@@ -524,23 +600,15 @@ export default function MagazineDetailPage() {
         .insert({ ...formToSave, sort_order: insertOrder, ...(insertSlug ? { slug: insertSlug } : {}) }).select().single();
       if (error) { setFormError(error.message); setSavingArticle(false); return; }
       if (data) { setArticles(prev => [...prev, data]); setSelectedArtId(data.id); setInlineIsNew(false); }
-      showToast('기사가 추가되었습니다.');
     }
-    try {
-      await fetch('/api/revalidate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          paths: ['/magazine', `/magazine/${id}`, '/'], derived: true,
-        }),
-      });
-    } catch { /* revalidation 실패해도 저장은 성공 */ }
+    savedForm.current = formKey(inlineForm);
+    await revalidateAndToast(inlineIsNew ? '기사가 추가되었습니다.' : '기사가 저장되었습니다.');
     setSavingArticle(false);
   }
 
   /* ─── 추가 페이지 저장 ─── */
   async function saveArticlePages() {
-    if (!selectedArtId) return;
+    if (!selectedArtId || pagesState !== 'ready') return;
 
     /* 기사 본문과 동일한 넘침 게이트 — 추가 페이지도 같은 고정 캔버스에 얹힌다.
        ⚠ 실측 가능한 건 현재 미리보기 중인 페이지뿐이다. 다른 추가 페이지의 넘침은
@@ -548,25 +616,23 @@ export default function MagazineDetailPage() {
     if (focusedPageIdx !== null && overflowPx > 0 && !confirmOverflow(`P${focusedPageIdx + 2}`)) return;
 
     setSavingPages(true);
-    await supabase.from('article_pages').delete().eq('article_id', selectedArtId);
-    if (articlePages.length > 0) {
-      const rows = articlePages.map((p, idx) => ({
-        article_id: selectedArtId,
-        page_number: idx + 1,
-        template: p.template,
-        // 기사 본문과 동일하게 트레일링 빈 문단 정규화 (lib/magazine-clip.mjs)
-        content: stripTrailingEmptyBlocks(p.content),
-        images: p.images,
-        image_positions: p.image_positions ?? [],
-        caption: p.caption ?? null,
-        captions: p.captions ?? [],
-      }));
-      const { error } = await supabase.from('article_pages').insert(rows);
-      if (error) { showToast('페이지 저장 실패: ' + error.message); setSavingPages(false); return; }
-    }
-    showToast('추가 페이지가 저장되었습니다.');
+    const snapshot = JSON.stringify(articlePages);
+    const failed = await replaceArticlePages(supabase, selectedArtId, articlePages.map(p => ({
+      template: p.template,
+      // 기사 본문과 동일하게 트레일링 빈 문단 정규화 (lib/magazine-clip.mjs)
+      content: stripTrailingEmptyBlocks(p.content),
+      images: p.images,
+      image_positions: p.image_positions ?? [],
+      caption: p.caption ?? null,
+      captions: p.captions ?? [],
+      // 내용이 바뀌었으니 옛 지면 캡처는 버린다 — '이미지' 탭에서 다시 만든다
+      png_url: null,
+      png_generated_at: null,
+    })));
+    if (failed) { showError(failed); setSavingPages(false); return; }
+    savedPages.current = snapshot;
+    await revalidateAndToast('추가 페이지가 저장되었습니다.');
     setSavingPages(false);
-    await fetchArticlePages(selectedArtId);
   }
 
   /* ─── 페이지 이미지 업로드 ─── */
@@ -612,16 +678,23 @@ export default function MagazineDetailPage() {
     }
 
     setInlineForm(p => p ? { ...p, pdf_url: '' } : p);
+    if (savedForm.current) savedForm.current = formKey({ ...JSON.parse(savedForm.current), pdf_url: '' });
     showToast('파일이 삭제되었습니다.');
   }
 
   /* ─── 기사 삭제 ─── */
   async function deleteArticle(artId: number) {
     if (!confirm('이 기사를 삭제하시겠습니까?')) return;
-    await supabase.from('articles').delete().eq('id', artId);
+    const { data, error } = await supabase.from('articles').delete().eq('id', artId).select('id');
+    if (error || !data?.length) {
+      showError(error?.code === '23503'
+        ? '독자 반응(좋아요)이 달린 기사라 지울 수 없습니다. 상태를 "초안"으로 바꿔 주세요.'
+        : `기사가 지워지지 않았습니다. ${error?.message ?? '로그인이 풀렸거나 이미 지워졌을 수 있습니다.'}`);
+      return;
+    }
     setArticles(prev => prev.filter(a => a.id !== artId));
     if (selectedArtId === artId) { setSelectedArtId(null); setInlineForm(null); }
-    showToast('기사가 삭제되었습니다.');
+    await revalidateAndToast('기사가 삭제되었습니다.');
   }
 
   /* ─── 기사 순서 변경 ───
@@ -638,14 +711,14 @@ export default function MagazineDetailPage() {
     const nextOrder = new Map(sorted.map((art, i) => [art.id, i + 1]));
     const changed = sorted.filter(art => art.sort_order !== nextOrder.get(art.id));
     const results = await Promise.all(changed.map(art =>
-      supabase.from('articles').update({ sort_order: nextOrder.get(art.id) }).eq('id', art.id),
+      supabase.from('articles').update({ sort_order: nextOrder.get(art.id) }).eq('id', art.id).select('id'),
     ));
-    const failed = results.find(r => r.error);
-    if (failed?.error) {
+    const failed = results.find(r => r.error || !r.data?.length);
+    if (failed) {
       /* 일부만 저장됐으면 성공한 행은 화면에도 반영 — 화면과 DB 가 어긋난 채로 다음 이동을 계산하지 않게 */
-      const saved = new Set(changed.filter((_, i) => !results[i].error).map(art => art.id));
+      const saved = new Set(changed.filter((_, i) => results[i].data?.length).map(art => art.id));
       setArticles(prev => prev.map(art => saved.has(art.id) ? { ...art, sort_order: nextOrder.get(art.id)! } : art));
-      showToast(`순서 저장 실패: ${failed.error.message}`);
+      showError(`순서 저장 실패: ${failed.error?.message ?? '로그인이 풀렸을 수 있습니다.'}`);
       setReordering(false);
       return;
     }
@@ -668,11 +741,13 @@ export default function MagazineDetailPage() {
 
   /* ─── 기사 선택 ─── */
   function selectArticle(article: Article) {
+    if (inlineForm && !inlineIsNew && article.id === selectedArtId) return; // 이미 열려 있다 — 고치던 내용을 되돌리지 않는다
+    if (!canLeaveArticle()) return;
     setSelectedArtId(article.id);
     setInlineIsNew(false);
     setFocusedPageIdx(null);
     setFormError('');
-    setInlineForm({
+    const form: ArticleInput = {
       magazine_id: article.magazine_id,
       title: article.title, author: article.author, date: article.date,
       image_url: article.image_url, content: article.content,
@@ -691,15 +766,20 @@ export default function MagazineDetailPage() {
       directory_items: article.directory_items ?? [],
       quote_text: article.quote_text ?? '',
       quote_attribution: article.quote_attribution ?? '',
-    });
+    };
+    savedForm.current = formKey(form);
+    setInlineForm(form);
   }
 
   function openNewArticle() {
+    if (!canLeaveArticle()) return;
     const nextOrder = articles.length > 0
       ? Math.max(...articles.map(a => a.sort_order ?? 0)) + 1 : 1;
     setSelectedArtId(null);
     setInlineIsNew(true);
-    setInlineForm(EMPTY_FORM(id, nextOrder));
+    const form = EMPTY_FORM(id, nextOrder);
+    savedForm.current = formKey(form);
+    setInlineForm(form);
     setFormError('');
     setFocusedPageIdx(null);
   }
@@ -1065,8 +1145,14 @@ export default function MagazineDetailPage() {
                     {/* ─── 추가 페이지 섹션 (기본 접힘) ─── */}
                     {isSelected && !inlineIsNew && (
                       <div style={{ marginTop: '10px' }}>
-                        <CollapsibleSection title={`추가 페이지 (${articlePages.length}장)`}>
-                          <ArticlePagesSection
+                        <CollapsibleSection title={`추가 페이지 (${pagesState === 'ready' ? `${articlePages.length}장` : pagesState === 'loading' ? '불러오는 중' : '불러오지 못함'})`}>
+                          {pagesState === 'error' && (
+                            <p role="alert" style={{ fontSize: '12px', color: '#B91C1C', margin: '10px 0' }}>
+                              추가 페이지를 불러오지 못했습니다.{' '}
+                              <button type="button" onClick={() => fetchArticlePages(article.id)} style={ghostBtn}>다시 불러오기</button>
+                            </p>
+                          )}
+                          {pagesState === 'ready' && <ArticlePagesSection
                             pages={articlePages}
                             setPages={setArticlePages}
                             saving={savingPages}
@@ -1078,7 +1164,7 @@ export default function MagazineDetailPage() {
                             }}
                             accentColor={accentCol}
                             onFocusPage={setFocusedPageIdx}
-                          />
+                          />}
                         </CollapsibleSection>
                       </div>
                     )}
@@ -1099,7 +1185,7 @@ export default function MagazineDetailPage() {
                     uploadingContent={uploadingContent}
                     uploadingSlotIdx={uploadingSlotIdx}
                     onSave={saveArticle}
-                    onDelete={() => { setInlineIsNew(false); setInlineForm(null); }}
+                    onDelete={() => { if (!canLeaveArticle()) return; setInlineIsNew(false); setInlineForm(null); }}
                     onContentUpload={() => contentFileRef.current?.click()}
                     onContentDelete={deleteContentFile}
                     onSlotUpload={(idx) => { pendingSlot.current = idx; slotImgRef.current?.click(); }}
@@ -1414,8 +1500,10 @@ export default function MagazineDetailPage() {
 
       {/* ─── 토스트 ─── */}
       {toast && (
-        <div style={{ position: 'fixed', bottom: '32px', left: '50%', transform: 'translateX(-50%)', background: '#1A1A1A', color: 'white', borderRadius: '999px', padding: '12px 24px', fontSize: '13px', fontWeight: 700, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', zIndex: 9999, whiteSpace: 'nowrap' }}>
-          <Check size={14} style={{ display: 'inline', marginRight: 8, color: '#4ADE80' }} />
+        <div style={{ position: 'fixed', bottom: '32px', left: '50%', transform: 'translateX(-50%)', background: '#1A1A1A', color: 'white', borderRadius: '12px', padding: '12px 24px', fontSize: '13px', fontWeight: 700, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', zIndex: 9999, width: 'max-content', maxWidth: 'min(560px, calc(100vw - 32px))', wordBreak: 'keep-all', lineHeight: 1.5 }} role={toastFailed ? 'alert' : 'status'}>
+          {toastFailed
+            ? <AlertTriangle size={14} style={{ display: 'inline', marginRight: 8, color: '#FCA5A5' }} />
+            : <Check size={14} style={{ display: 'inline', marginRight: 8, color: '#4ADE80' }} />}
           {toast}
         </div>
       )}
