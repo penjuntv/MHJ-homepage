@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage } from '@/lib/upload-image';
 import type { LandingPhoto } from '@/lib/types';
 import { Plus, Trash2, Loader2, Upload, Eye, EyeOff, Camera } from 'lucide-react';
 import { toast } from 'sonner';
@@ -45,9 +46,7 @@ export default function AdminLandingPhotosPage() {
     for (const file of Array.from(files)) {
       const ext = file.name.split('.').pop();
       const filename = `landing-photos/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-      const { error: upErr } = await supabase.storage
-        .from('images')
-        .upload(filename, file, { cacheControl: '3600', upsert: false });
+      const { error: upErr } = await uploadImage(filename, file, { cacheControl: '3600', upsert: false });
 
       if (upErr) { toast.error('업로드 실패: ' + upErr.message); continue; }
 

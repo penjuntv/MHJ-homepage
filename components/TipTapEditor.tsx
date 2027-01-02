@@ -18,6 +18,7 @@ import YoutubeExtension from '@tiptap/extension-youtube';
 import { Node, mergeAttributes } from '@tiptap/core';
 import { useRef, useCallback, useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage } from '@/lib/upload-image';
 import {
   Bold, Italic, Heading2, Heading3, Quote, ImageIcon, Loader2,
   AlignLeft, AlignCenter, AlignRight, Underline, Strikethrough,
@@ -629,7 +630,7 @@ export default function TipTapEditor({ content, onChange, placeholder, fill = fa
     setUploading(true);
     const ext = file.name.split('.').pop();
     const path = `blog/inline-images/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-    const { error } = await supabase.storage.from('images').upload(path, file);
+    const { error } = await uploadImage(path, file);
     if (error) { alert('업로드 실패: ' + error.message); setUploading(false); return; }
     const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
     editor.chain().focus().setImage({ src: publicUrl }).run();
@@ -646,7 +647,7 @@ export default function TipTapEditor({ content, onChange, placeholder, fill = fa
     });
     const ext = file.name.split('.').pop();
     const path = `blogs/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-    const { error } = await supabase.storage.from('images').upload(path, file);
+    const { error } = await uploadImage(path, file);
     if (error) {
       alert('업로드 실패: ' + error.message);
       setImageModal(prev => {

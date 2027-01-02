@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage } from '@/lib/upload-image';
 import { DEFAULT_SETTINGS } from '@/lib/site-settings';
 import { ArrowLeft, Save, Loader2, Upload, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
@@ -130,7 +131,7 @@ function ImageField({ fieldKey, label, value, hint, onChange }: {
     const ext = fileName.split('.').pop();
     const path = `site/${fieldKey}-${Date.now()}.${ext}`;
     const size = await measureImage(blob);
-    const { error } = await supabase.storage.from('images').upload(path, blob, { upsert: true });
+    const { error } = await uploadImage(path, blob, { upsert: true });
     if (error) { toast.error('업로드 실패: ' + error.message); setUploading(false); return; }
     const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
     onChange(fieldKey, publicUrl);

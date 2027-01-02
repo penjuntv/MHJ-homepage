@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage } from '@/lib/upload-image';
 import { renderMailrangiNotes } from '@/lib/newsletter-template';
 import type { MailrangiNotesData } from '@/lib/newsletter-template';
 import { searchTitle } from '@/lib/search-title.mjs';
@@ -440,7 +441,7 @@ export default function NewsletterComposePage() {
     const name = fileName ?? (fileOrBlob instanceof File ? fileOrBlob.name : 'lunch.jpg');
     const ext = name.split('.').pop() ?? 'jpg';
     const path = `newsletters/${Date.now()}.${ext}`;
-    const { error: upErr } = await supabase.storage.from('images').upload(path, fileOrBlob);
+    const { error: upErr } = await uploadImage(path, fileOrBlob);
     if (!upErr) {
       const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
       setLunchImage(publicUrl);
@@ -453,7 +454,7 @@ export default function NewsletterComposePage() {
     const name = fileName ?? (fileOrBlob instanceof File ? fileOrBlob.name : 'sponsor.jpg');
     const ext = name.split('.').pop() ?? 'jpg';
     const path = `newsletters/sponsor-${Date.now()}.${ext}`;
-    const { error: upErr } = await supabase.storage.from('images').upload(path, fileOrBlob);
+    const { error: upErr } = await uploadImage(path, fileOrBlob);
     if (!upErr) {
       const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
       setSponsorImage(publicUrl);

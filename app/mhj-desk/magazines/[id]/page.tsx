@@ -7,6 +7,7 @@ import SafeImage from '@/components/SafeImage';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage } from '@/lib/upload-image';
 import type { Magazine, Article, ArticlePage } from '@/lib/types';
 import {
   Plus, X, Upload, Loader2, Check,
@@ -475,7 +476,7 @@ export default function MagazineDetailPage() {
   async function uploadMagPdf(file: File) {
     setUploadingMagPdf(true);
     const path = `magazines/${id}/magazine_${Date.now()}.${file.name.split('.').pop()}`;
-    const { error } = await supabase.storage.from('images').upload(path, file, { upsert: true });
+    const { error } = await uploadImage(path, file, { upsert: true });
     if (error) { showToast('업로드 실패: ' + error.message); } else {
       const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
       setMagForm(p => ({ ...p, pdf_url: publicUrl }));
@@ -487,7 +488,7 @@ export default function MagazineDetailPage() {
     setUploadingMagCover(true);
     const name = fileName ?? (fileOrBlob instanceof File ? fileOrBlob.name : 'cover.jpg');
     const path = `magazines/${id}/cover_${Date.now()}.${name.split('.').pop()}`;
-    const { error } = await supabase.storage.from('images').upload(path, fileOrBlob, { upsert: true });
+    const { error } = await uploadImage(path, fileOrBlob, { upsert: true });
     if (error) { showToast('업로드 실패: ' + error.message); } else {
       const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
       setMagForm(p => ({ ...p, image_url: publicUrl }));
@@ -498,7 +499,7 @@ export default function MagazineDetailPage() {
   async function uploadExtraCoverImage(file: File) {
     setUploadingExtraImg(true);
     const path = `magazines/${id}/extra_${Date.now()}.${file.name.split('.').pop()}`;
-    const { error } = await supabase.storage.from('images').upload(path, file, { upsert: true });
+    const { error } = await uploadImage(path, file, { upsert: true });
     if (error) { showToast('업로드 실패: ' + error.message); } else {
       const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
       setMagForm(p => ({ ...p, cover_images: [...(p.cover_images ?? []), publicUrl] }));
@@ -510,7 +511,7 @@ export default function MagazineDetailPage() {
   async function uploadContentFile(file: File) {
     setUploadingContent(true);
     const path = `articles/${Date.now()}_content.${file.name.split('.').pop()}`;
-    const { error } = await supabase.storage.from('images').upload(path, file);
+    const { error } = await uploadImage(path, file);
     if (error) { setFormError('파일 업로드 실패: ' + error.message); } else {
       const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
       setInlineForm(p => p ? { ...p, pdf_url: publicUrl } : p);
@@ -522,7 +523,7 @@ export default function MagazineDetailPage() {
     setUploadingSlotIdx(slotIdx);
     const name = fileName ?? (fileOrBlob instanceof File ? fileOrBlob.name : 'slot.jpg');
     const path = `articles/${Date.now()}_slot${slotIdx}.${name.split('.').pop()}`;
-    const { error } = await supabase.storage.from('images').upload(path, fileOrBlob);
+    const { error } = await uploadImage(path, fileOrBlob);
     if (!error) {
       const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
       setInlineForm(p => {
@@ -634,7 +635,7 @@ export default function MagazineDetailPage() {
     setUploadingPageSlot({ pageIdx, slotIdx });
     const name = fileName ?? (fileOrBlob instanceof File ? fileOrBlob.name : 'slot.jpg');
     const path = `articles/${Date.now()}_page${pageIdx}_slot${slotIdx}.${name.split('.').pop()}`;
-    const { error } = await supabase.storage.from('images').upload(path, fileOrBlob);
+    const { error } = await uploadImage(path, fileOrBlob);
     if (!error) {
       const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
       setArticlePages(prev => prev.map((p, i) => {

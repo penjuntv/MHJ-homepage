@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase';
+import { stripPhotoLocation } from '@/lib/photo-location';
 
 const BUCKET = 'carousel-v3-photos';
 
@@ -14,7 +15,7 @@ export async function uploadPhoto(file: File): Promise<string> {
 
   const admin = createAdminClient();
   const path = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
+  const buffer = Buffer.from(stripPhotoLocation(new Uint8Array(await file.arrayBuffer())).bytes);
 
   const { error: uploadError } = await admin.storage
     .from(BUCKET)

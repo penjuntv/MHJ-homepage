@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage as uploadImageFile } from '@/lib/upload-image';
 import { Upload, Loader2, Plus, Minus, ChevronDown, ChevronUp } from 'lucide-react';
 import ImagePreviewTabs from '@/components/admin/ImagePreviewTabs';
 import { MAGAZINE_THEMES, type ThemeKey } from '@/lib/magazine-themes';
@@ -75,7 +76,7 @@ export default function NewMagazinePage() {
     setUploading(true);
     const ext = file.name.split('.').pop();
     const path = `magazines/${Date.now()}.${ext}`;
-    const { error: upErr } = await supabase.storage.from('images').upload(path, file);
+    const { error: upErr } = await uploadImageFile(path, file);
     if (upErr) { setError('이미지 업로드 실패: ' + upErr.message); setUploading(false); return; }
     const { data: { publicUrl } } = supabase.storage.from('images').getPublicUrl(path);
     set('image_url', publicUrl);

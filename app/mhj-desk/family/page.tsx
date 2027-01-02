@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage } from '@/lib/upload-image';
 import { Loader2, Upload, Save, CheckCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import SafeImage from '@/components/SafeImage';
@@ -43,7 +44,7 @@ export default function AdminFamilyPage() {
     setUploading(id);
     const ext = fileName.split('.').pop() ?? 'jpg';
     const path = `family/member-${id}-${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from('images').upload(path, file, { upsert: true });
+    const { error } = await uploadImage(path, file, { upsert: true });
     if (error) { toast.error('업로드 실패: ' + error.message); setUploading(null); return; }
     const { data } = supabase.storage.from('images').getPublicUrl(path);
     update(id, 'image_url', data.publicUrl);

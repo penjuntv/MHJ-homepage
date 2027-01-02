@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage as uploadImageFile } from '@/lib/upload-image';
 import type { Blog, BlogFaqItem } from '@/lib/types';
 import { preflightChecks } from '@/lib/blog-preflight.mjs';
 import { flagsOf, HARD_FLAGS, FLAG_META } from '@/lib/seo-defects.mjs';
@@ -344,7 +345,7 @@ export default function BlogForm({ initial }: Props) {
     const name = fileName ?? (fileOrBlob instanceof File ? fileOrBlob.name : 'image.jpg');
     const ext = name.split('.').pop();
     const path = `blogs/${Date.now()}.${ext}`;
-    const { error: upErr } = await supabase.storage.from('images').upload(path, fileOrBlob);
+    const { error: upErr } = await uploadImageFile(path, fileOrBlob);
     if (upErr) {
       toast.error('이미지 업로드 실패: ' + upErr.message);
       setUploading(false);

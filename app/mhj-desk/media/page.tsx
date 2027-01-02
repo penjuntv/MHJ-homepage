@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import SafeImage from '@/components/SafeImage';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage } from '@/lib/upload-image';
 import { Copy, Grid2x2, List, Loader2, Trash2, Upload, X, Check } from 'lucide-react';
 
 /* ── 타입 ── */
@@ -102,9 +103,7 @@ export default function AdminMediaPage() {
     for (const file of Array.from(fileList)) {
       const ext = file.name.split('.').pop();
       const path = `media/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-      const { error } = await supabase.storage
-        .from('images')
-        .upload(path, file, { cacheControl: '3600', upsert: false });
+      const { error } = await uploadImage(path, file, { cacheControl: '3600', upsert: false });
       if (error) console.error(error);
     }
     await load();

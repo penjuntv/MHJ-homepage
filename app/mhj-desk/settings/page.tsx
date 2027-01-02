@@ -3,6 +3,7 @@
 import { useRef, useState, useEffect } from 'react';
 import { CATEGORY_TO_SLUG } from '@/lib/constants';
 import { supabase } from '@/lib/supabase-browser';
+import { uploadImage } from '@/lib/upload-image';
 import { DEFAULT_SETTINGS, SETTING_DESCRIPTIONS } from '@/lib/site-settings';
 import { Loader2, Save, RotateCcw, Instagram, Facebook, Youtube, Upload, Image as ImageIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -287,7 +288,7 @@ export default function SettingsPage() {
     const ext = fileName.split('.').pop() ?? 'jpg';
     const path = `${folder}-${Date.now()}.${ext}`;
     const size = await measureImage(blob);
-    const { error } = await supabase.storage.from('images').upload(path, blob, { upsert: true });
+    const { error } = await uploadImage(path, blob, { upsert: true });
     if (error) {
       toast.error('업로드 실패: ' + error.message);
       setUploading(null);
